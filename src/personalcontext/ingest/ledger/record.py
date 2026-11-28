@@ -52,16 +52,18 @@ def record_sanitized(connection: sqlite3.Connection, event: Event, request: Capt
     clean = event.model_dump(mode="json", exclude={"payload"}) | {"payload": payload}
     encoded = json.dumps(clean, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     digest = hashlib.sha256(encoded).digest()
-    existing = connection.execute("SELECT e.event_id,e.source_id,e.source_event_key,e.body_hash,e.job_key,j.kind "
+    existing = connection.execute("SELECT e.event_id,e.source_id,e.source_event_key,e.body_hash,e.job_key,j.kind,e.expires_at "
                                   "FROM events e LEFT JOIN jobs j ON j.idempotency_key=e.job_key "
                                   "WHERE e.event_id=? OR (e.source_id=? AND e.source_event_key=?)",
                                   (event.event_id, event.source_id, event.source_event_key)).fetchall()
     if existing:
+        if any(type(row[6]) is not int or row[6] <= received for row in existing):
+            return None
         if any(not isinstance(row[0], str) or row[4] != "event:" + row[0] or row[5] != "event.normalize.v1"
                for row in existing):
             raise sqlite3.DatabaseError("Event outbox unavailable")
         expected = (event.event_id, event.source_id, event.source_event_key, digest, "event:" + event.event_id, "event.normalize.v1")
-        if existing == [expected]:
+        if len(existing) == 1 and existing[0][:6] == expected:
             return "duplicate"
         return "conflict" if event.policy_version == request.policy_version else None
     if event.policy_version != request.policy_version:
