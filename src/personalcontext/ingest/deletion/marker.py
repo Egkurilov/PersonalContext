@@ -12,12 +12,14 @@ _ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[47][0-9a-fA-F]{3}-[89aAbB][0-9
 _KEY = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 _EVENT_DOMAIN = b"PersonalContext/deletion/event/v1\x00"
 _SOURCE_DOMAIN = b"PersonalContext/deletion/source-key/v1\x00"
+_MARKER_DOMAIN = b"PersonalContext/deletion/marker-integrity/v1\x00"
 
 
 @dataclass(frozen=True)
 class DeletionMarker:
     event_mac: bytes = field(repr=False)
     source_mac: bytes = field(repr=False)
+    integrity_mac: bytes = field(repr=False)
 
 
 def deletion_marker(key: object, event_id: object, source_id: object, source_key: object) -> DeletionMarker:
@@ -29,15 +31,21 @@ def deletion_marker(key: object, event_id: object, source_id: object, source_key
         raise ValueError("Invalid deletion identity")
     event = hmac.digest(key, _EVENT_DOMAIN + UUID(event_id).bytes, hashlib.sha256)
     source = hmac.digest(key, _SOURCE_DOMAIN + UUID(source_id).bytes + source_key.encode("ascii"), hashlib.sha256)
-    return DeletionMarker(event, source)
+    integrity = hmac.digest(key, _MARKER_DOMAIN + event + source, hashlib.sha256)
+    return DeletionMarker(event, source, integrity)
 
 
 def matches_marker(marker: object, key: object, event_id: object, source_id: object, source_key: object) -> bool:
-    """Reject malformed stored markers; integrity and key provenance are caller responsibilities."""
+    """Reject modified markers or wrong keys; journal completeness is a caller responsibility."""
     if (not isinstance(marker, DeletionMarker) or type(marker.event_mac) is not bytes or len(marker.event_mac) != 32
-            or type(marker.source_mac) is not bytes or len(marker.source_mac) != 32):
+            or type(marker.source_mac) is not bytes or len(marker.source_mac) != 32
+            or type(marker.integrity_mac) is not bytes or len(marker.integrity_mac) != 32):
         raise ValueError("Invalid deletion marker")
     candidate = deletion_marker(key, event_id, source_id, source_key)
+    assert isinstance(key, bytes)
+    expected = hmac.digest(key, _MARKER_DOMAIN + marker.event_mac + marker.source_mac, hashlib.sha256)
+    if not hmac.compare_digest(marker.integrity_mac, expected):
+        raise ValueError("Invalid deletion marker")
     event_matches = hmac.compare_digest(marker.event_mac, candidate.event_mac)
     source_matches = hmac.compare_digest(marker.source_mac, candidate.source_mac)
     return event_matches or source_matches

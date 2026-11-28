@@ -20,7 +20,8 @@ class DeletionMarkerDpapiTests(unittest.TestCase):
         protected = create_key()
         marker = marker_from_key(protected, event, source, "synthetic-key")
         self.assertTrue(matches_from_key(marker, protected, other, source, "synthetic-key"))
-        self.assertFalse(matches_from_key(marker, create_key(), event, source, "synthetic-key"))
+        with self.assertRaises(ValueError):
+            matches_from_key(marker, create_key(), event, source, "synthetic-key")
         other_purpose = seal_passphrase(secrets.token_bytes(32))
         with self.assertRaises(ValueError):
             marker_from_key(other_purpose, event, source, "synthetic-key")

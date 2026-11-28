@@ -3,6 +3,7 @@
 import secrets
 import unittest
 import uuid
+from dataclasses import replace
 
 from personalcontext.ingest.deletion.marker import deletion_marker, matches_marker
 
@@ -16,7 +17,8 @@ class DeletionMarkerTests(unittest.TestCase):
         self.assertTrue(matches_marker(marker, key, other_event, source, "synthetic-key"))
         self.assertFalse(matches_marker(marker, key, other_event, other_source, "synthetic-key"))
         self.assertFalse(matches_marker(marker, key, other_event, source, "different-key"))
-        self.assertFalse(matches_marker(marker, other_key, event, source, "synthetic-key"))
+        with self.assertRaises(ValueError):
+            matches_marker(marker, other_key, event, source, "synthetic-key")
         self.assertEqual(marker, deletion_marker(key, event.upper(), source.upper(), "synthetic-key"))
         self.assertNotEqual(marker.event_mac, marker.source_mac)
 
@@ -41,3 +43,8 @@ class DeletionMarkerTests(unittest.TestCase):
         for value in (None, (b"x", b"y"), b"x" * 64):
             with self.subTest(case=type(value).__name__), self.assertRaises(ValueError):
                 matches_marker(value, key, event, source, "synthetic-key")
+        marker = deletion_marker(key, event, source, "synthetic-key")
+        for name in ("event_mac", "source_mac", "integrity_mac"):
+            tampered = replace(marker, **{name: secrets.token_bytes(32)})
+            with self.subTest(field=name), self.assertRaises(ValueError):
+                matches_marker(tampered, key, event, source, "synthetic-key")
