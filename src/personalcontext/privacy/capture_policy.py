@@ -1,9 +1,11 @@
 """Fail-closed policy decision primitive; not an ingestion or consent API."""
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 _SCOPES = frozenset({"metadata", "text", "ocr"})
+_INVALID_SOURCE = re.compile(r"[\s\x00-\x1f\x7f]")
 
 
 @dataclass(frozen=True)
@@ -27,8 +29,7 @@ class CaptureRequest:
 
 
 def _valid_source(value: object) -> bool:
-    return (isinstance(value, str) and 0 < len(value) <= 128
-            and not any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value))
+    return isinstance(value, str) and 0 < len(value) <= 128 and _INVALID_SOURCE.search(value) is None
 
 
 def _aware(value: object) -> bool:

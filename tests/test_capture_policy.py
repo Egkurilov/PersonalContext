@@ -72,6 +72,15 @@ class CapturePolicyTests(unittest.TestCase):
         self.assertFalse(allows_capture(policy, replace(self.request, source="other-source"), self.now))
         self.assertTrue(allows_capture(policy, replace(self.request, source="other-source", scope="ocr"), self.now))
 
+    def test_source_identifiers_reject_whitespace_and_control_characters(self):
+        for source in ("valid source", "valid\tsource", "valid\x00source", "valid\x7fsource",
+                       "valid\u00a0source", "valid\u2028source", "", "x" * 129):
+            policy = replace(self.policy, allowed_sources=frozenset({source}), grants=frozenset({(source, "metadata")}))
+            self.assertFalse(allows_capture(policy, replace(self.request, source=source), self.now))
+        source = "x" * 128
+        policy = replace(self.policy, allowed_sources=frozenset({source}), grants=frozenset({(source, "metadata")}))
+        self.assertTrue(allows_capture(policy, replace(self.request, source=source), self.now))
+
     def test_expiry_compares_instants_across_repeated_local_hour(self):
         class RepeatedHour(tzinfo):
             def utcoffset(self, value):
