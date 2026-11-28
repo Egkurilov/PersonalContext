@@ -7,6 +7,7 @@ export function PrivateNetwork() {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const operation = useRef(0);
+  const pendingStart = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
     try { setConfig(await readConfig()); }
@@ -15,11 +16,14 @@ export function PrivateNetwork() {
   useEffect(() => { void refresh(); }, [refresh]);
 
   async function action(kind: string, body?: unknown) {
+    if (kind === "stop") pendingStart.current?.abort();
+    const controller = kind === "start" ? new AbortController() : null;
+    if (controller) pendingStart.current = controller;
     const attempt = ++operation.current;
     setBusy(kind);
     setMessage(kind === "start" ? "Проверка сети и сертификата может занять больше минуты." : "");
     try {
-      const response = await mutate(kind === "firewall" ? "firewall/check" : kind, body);
+      const response = await mutate(kind === "firewall" ? "firewall/check" : kind, body, controller?.signal);
       if (attempt !== operation.current) return;
       if (!response.ok) {
         setMessage(response.status === 409 ? "Настройки изменились или доступ уже запущен. Обновите состояние."
@@ -37,7 +41,10 @@ export function PrivateNetwork() {
       }
       await refresh();
     } catch { if (attempt === operation.current) setMessage("Не удалось связаться с приложением. Повторите попытку."); }
-    finally { if (attempt === operation.current) setBusy(""); }
+    finally {
+      if (pendingStart.current === controller) pendingStart.current = null;
+      if (attempt === operation.current) setBusy("");
+    }
   }
 
   function save(settings: Settings, passphrase: string) {

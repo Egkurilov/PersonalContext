@@ -49,3 +49,30 @@ test("failed or malformed CSRF response never sends the settings payload", async
     fetch.mock.restore();
   }
 });
+
+test("cancelled start cannot be sent after a delayed CSRF response", async () => {
+  let release;
+  const fetch = mock.method(globalThis, "fetch", (url) => url === "/api/v1/auth/csrf"
+    ? new Promise((resolve) => { release = resolve; }) : Promise.resolve({ ok: true }));
+  const abort = new AbortController();
+  const pending = mutate("start", { revision: 1 }, abort.signal);
+  abort.abort();
+  release({ ok: true, json: async () => ({ csrf: "synthetic-token" }) });
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls[0].arguments[0], "/api/v1/auth/csrf");
+});
+
+test("cancelled start cannot be sent after delayed CSRF decoding", async () => {
+  let release;
+  const fetch = mock.method(globalThis, "fetch", async () => ({
+    ok: true, json: () => new Promise((resolve) => { release = resolve; }),
+  }));
+  const abort = new AbortController();
+  const pending = mutate("start", { revision: 1 }, abort.signal);
+  await Promise.resolve();
+  abort.abort();
+  release({ csrf: "synthetic-token" });
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(fetch.mock.callCount(), 1);
+});

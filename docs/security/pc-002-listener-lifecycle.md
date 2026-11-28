@@ -24,6 +24,11 @@ The frontend transport tests run in CI and verify that each mutation obtains a
 fresh CSRF token and that a failed or malformed CSRF response prevents sending
 the synthetic key passphrase. These are mocked transport tests, not browser or
 network security acceptance.
+The stop button aborts an outstanding client-side start and prevents dispatch
+after a delayed CSRF response or decoding. A synthetic browser check delayed
+CSRF, requested stop and observed no invocation of its fake listener. This
+client-side protection cannot retract a request already delivered to the
+server; the server's cancellation and authorization rechecks remain required.
 
 1. A local owner with a valid session, exact Origin and CSRF explicitly asks to
    start the currently saved candidate by revision. Restart does not activate it.
