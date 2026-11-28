@@ -7,16 +7,18 @@ export async function readConfig(): Promise<Config> {
   return await response.json() as Config;
 }
 
-export async function mutate(path: string, body?: unknown): Promise<Response> {
-  const refresh = await fetch("/api/v1/auth/csrf", { method: "POST", cache: "no-store" });
+export async function mutate(path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  signal?.throwIfAborted();
+  const refresh = await fetch("/api/v1/auth/csrf", { method: "POST", cache: "no-store", signal });
   if (!refresh.ok) throw new Error("unauthorized");
   const token: unknown = await refresh.json();
+  signal?.throwIfAborted();
   if (!token || typeof token !== "object" || !("csrf" in token) || typeof token.csrf !== "string") {
     throw new Error("unavailable");
   }
   const headers: Record<string, string> = { "X-CSRF-Token": token.csrf };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   return fetch(`/api/v1/network/private/${path}`, {
-    method: "POST", headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store",
+    method: "POST", headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal,
   });
 }
