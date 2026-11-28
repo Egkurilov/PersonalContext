@@ -12,6 +12,14 @@ firewall status, start and stop in the UI with TLS preparation, firewall and
 listener replaced by test doubles; no private socket was opened. It does not
 verify a real listener, effective firewall filtering or separate-device network
 access; API/lifecycle tests provide separate evidence for server-side controls.
+An additional synthetic browser check used the real configuration, DPAPI,
+Windows file ACLs and listener lifecycle to start and stop a TLS server bound
+to loopback. Test-only substitutions supplied a trusted root, a restricted
+firewall result and loopback binding instead of the selected private address.
+The pinned client negotiated TLS 1.3 and received the expected HTTP 403 for an
+unlisted loopback peer; an untrusted certificate and plaintext HTTP were
+rejected. Both loopback ports were closed afterward. This does not verify real
+firewall enforcement, private-interface binding or separate-device LAN access.
 
 1. A local owner with a valid session, exact Origin and CSRF explicitly asks to
    start the currently saved candidate by revision. Restart does not activate it.
