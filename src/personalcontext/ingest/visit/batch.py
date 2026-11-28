@@ -1,19 +1,19 @@
 """Bounded internal batches; caller must supply a trusted classification context."""
 
-import json
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
-from personalcontext.contracts.ingest_batch import MAX_BATCH_ITEMS
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.browser.ledger.record import VisitResult
 from personalcontext.ingest.browser.ledger.record import _record_browser as _record
 from personalcontext.ingest.ledger.expiry import matches_live
 from personalcontext.ingest.visit.model import WebVisit
+from personalcontext.ingest.visit.parse import InvalidBatch
+from personalcontext.ingest.visit.parse import parse as _parse
 from personalcontext.ingest.windows.model import AppActive
 from personalcontext.ingest.windows.record import record_app
 from personalcontext.jobs.capture_commit import submit_capture
@@ -23,43 +23,16 @@ from personalcontext.privacy.runtime.authorization import device_policy_allows
 from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.privacy.sanitizer.rules import SanitizerContext, valid_context
 
-_MAX_BYTES = 1024 * 1024
-
-
-class InvalidBatch(ValueError):
-    """The envelope is malformed or exceeds a transport-independent limit."""
-
-
-def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise InvalidBatch("Invalid batch")
-        result[key] = value
-    return result
-
-
-def _constant(_value: str) -> object:
-    raise InvalidBatch("Invalid batch")
-
-
-def _parse(raw: object) -> list[object]:
-    if type(raw) is not bytes or len(raw) > _MAX_BYTES:
-        raise InvalidBatch("Invalid batch")
-    try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_object, parse_constant=_constant)
-    except (UnicodeError, ValueError, RecursionError) as error:
-        raise InvalidBatch("Invalid batch") from error
-    if type(value) is not list or len(value) > MAX_BATCH_ITEMS:
-        raise InvalidBatch("Invalid batch")
-    return value
-
 
 async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object, device_id: object, raw: object,
                              context: SanitizerContext, *, origin: object = None,
                              clock: Callable[[], datetime] | None = None) -> list[VisitResult]:
     """Commit the batch atomically; no result is returned before durable commit."""
-    values = _parse(raw)
+    try:
+        values = _parse(raw)
+    except InvalidBatch:
+        token = device_id = raw = origin = None
+        raise
     if not values:
         return []
     events: list[WebVisit | WebActive | AppActive | None] = []
