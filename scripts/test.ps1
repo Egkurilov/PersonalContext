@@ -18,6 +18,8 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     npm ci --prefix frontend
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    npm test --prefix frontend
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     npm run build --prefix frontend
     exit $LASTEXITCODE
 } finally { Pop-Location }
