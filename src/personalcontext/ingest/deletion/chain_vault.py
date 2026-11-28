@@ -8,6 +8,7 @@ from personalcontext.ingest.deletion.chain import (
 )
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import DeletionMarker
+from personalcontext.ingest.deletion.recovery import recover_extension
 
 
 def new_protected_chain(protected: object) -> tuple[bytes, Checkpoint]:
@@ -20,3 +21,7 @@ def read_protected(protected: object, raw: object, trusted: object) -> tuple[Del
 
 def append_protected(protected: object, raw: object, trusted: object, marker: object) -> tuple[bytes, Checkpoint]:
     return append_marker(_open_key(protected), raw, trusted, marker)
+
+
+def recover_protected(protected: object, raw: object, trusted: object) -> tuple[tuple[DeletionMarker, ...], Checkpoint]:
+    return recover_extension(_open_key(protected), raw, trusted)

@@ -9,6 +9,7 @@ from personalcontext.ingest.deletion.chain_vault import (
     append_protected,
     new_protected_chain,
     read_protected,
+    recover_protected,
 )
 from personalcontext.ingest.deletion.key_vault import (
     create_key,
@@ -48,6 +49,9 @@ class DeletionMarkerDpapiTests(unittest.TestCase):
         chain, initial = new_protected_chain(protected)
         updated, current = append_protected(protected, chain, initial, marker)
         self.assertEqual(read_protected(protected, updated, current), (marker,))
+        self.assertEqual(recover_protected(protected, updated, initial), ((marker,), current))
+        with self.assertRaises(ValueError):
+            recover_protected(protected, updated[:-1], initial)
         with self.assertRaises(ValueError):
             read_protected(protected, chain, current)
         with self.assertRaises(ValueError):
