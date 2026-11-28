@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { PrivateNetwork } from "./PrivateNetwork";
 
 export function OwnerAccess() {
   const [signedIn, setSignedIn] = useState(false);
@@ -62,7 +63,8 @@ export function OwnerAccess() {
     <section aria-labelledby="owner-access">
       <h2 id="owner-access">Доступ владельца</h2>
       {signedIn ? (
-        <><p>Вход выполнен.</p><button disabled={busy} onClick={logout}>Выйти</button></>
+        <><p>Вход выполнен.</p><button disabled={busy} onClick={logout}>Выйти</button>
+          {window.location.origin === "http://127.0.0.1:17890" && <PrivateNetwork />}</>
       ) : (
         <>
           <p>Первый раз настройте владельца через значок PersonalContext в системном трее.</p>
