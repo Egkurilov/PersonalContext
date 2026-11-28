@@ -20,9 +20,12 @@ async def status(request: Request) -> Response:
     token = request.cookies.get("pc_session")
 
     def read(connection: sqlite3.Connection) -> dict[str, int] | None:
-        if not session_active(connection, token, int(time.time())):
+        now = int(time.time())
+        if not session_active(connection, token, now):
             return None
-        return {state: connection.execute("SELECT count(*) FROM jobs WHERE status=?", (state,)).fetchone()[0]
+        return {state: connection.execute("SELECT count(*) FROM jobs j JOIN events e ON e.job_key=j.idempotency_key "
+                                          "WHERE j.status=? AND j.kind='event.normalize.v1' AND e.expires_at>?",
+                                          (state, now)).fetchone()[0]
                 for state in _STATES}
 
     try:
@@ -31,4 +34,4 @@ async def status(request: Request) -> Response:
         return error(503, "unavailable")
     if counts is None:
         return error(401, "unauthorized")
-    return JSONResponse(counts, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"scope": "unexpired_event_normalization", **counts}, headers={"Cache-Control": "no-store"})
