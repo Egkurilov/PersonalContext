@@ -7,9 +7,11 @@ existing encrypted key and certificate, check the firewall, and explicitly
 start or stop the listener. The controls never run automatically and are not
 shown over the private HTTPS listener. A synthetic browser check verified
 sign-in, the disabled initial state and rejection of missing TLS files, including
-clearing the password field. Successful start/stop through the new UI and
-separate-device network access remain unverified; API/lifecycle tests are
-separate evidence and do not prove those UI paths.
+clearing the password field. A separate synthetic browser test exercised save,
+firewall status, start and stop in the UI with TLS preparation, firewall and
+listener replaced by test doubles; no private socket was opened. It does not
+verify a real listener, effective firewall filtering or separate-device network
+access; API/lifecycle tests provide separate evidence for server-side controls.
 
 1. A local owner with a valid session, exact Origin and CSRF explicitly asks to
    start the currently saved candidate by revision. Restart does not activate it.
