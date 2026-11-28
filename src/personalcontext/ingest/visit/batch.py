@@ -107,6 +107,8 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
                 checked.append(event)
         return results
 
-    result = await submit_capture(writer, latch, execute, lambda c: all(allowed(c, item) for item in authorized)
-                                  and all(matches_live(c, item, now) for item in checked))
+    result = await submit_capture(writer, latch, execute,
+                                  lambda c: all(allowed(c, item) for item in dict.fromkeys(authorized))
+                                  and all(matches_live(c, item, now) for item in checked)
+                                  and all(allowed(c, item) for item in dict.fromkeys(authorized)))
     return result if result is not None else ["rejected"] * len(events)

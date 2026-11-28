@@ -52,3 +52,33 @@ class WindowsExpiredRetryTests(unittest.IsolatedAsyncioTestCase):
         counts = await self.writer.submit(lambda c: (c.execute("SELECT count(*) FROM events").fetchone()[0],
                                                        c.execute("SELECT count(*) FROM jobs").fetchone()[0]))
         self.assertEqual(counts, (1, 1))
+
+    async def test_policy_expiry_during_final_check_rolls_back_windows(self):
+        device = self.devices[0]
+        source = await self.writer.submit(partial(create_source, token=self.owner.token, csrf=self.owner.csrf,
+                                                   device_id=device.device_id, kind="windows", now=1010))
+        await self.writer.submit(partial(save_filters, token=self.owner.token, csrf=self.owner.csrf, expected=1,
+                                         rules=FilterRules(allowed_apps=frozenset({"reader.exe"})), now=1011))
+        grant = PolicyDraft(False, 600, frozenset({source.source_id}), frozenset(),
+                            frozenset({(source.source_id, "metadata")}))
+        await self.writer.submit(partial(save_policy, token=self.owner.token, csrf=self.owner.csrf,
+                                         expected_version=2, draft=grant, now=1012))
+        await self.writer.submit(partial(set_source_pause, token=self.owner.token, csrf=self.owner.csrf,
+                                         source_id=source.source_id, expected_revision=1, paused=False, now=1014))
+        context = SanitizerContext(allowed_apps=frozenset({"reader.exe"}), private=False, sensitivity="ordinary")
+        event = windows_event(device.device_id, source.source_id)
+        moment = [1018]
+        original = service.matches_live
+
+        def advance(*args):
+            result = original(*args)
+            moment[0] = 1612
+            return result
+
+        with patch.object(service, "matches_live", side_effect=advance):
+            result = await service.submit_app_active(self.writer, self.latch, device.token, device.device_id,
+                                                      event, context, clock=lambda: datetime.fromtimestamp(moment[0], UTC))
+        self.assertEqual(result, "rejected")
+        counts = await self.writer.submit(lambda c: (c.execute("SELECT count(*) FROM events").fetchone()[0],
+                                                       c.execute("SELECT count(*) FROM jobs").fetchone()[0]))
+        self.assertEqual(counts, (0, 0))

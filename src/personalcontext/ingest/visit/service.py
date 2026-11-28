@@ -36,8 +36,10 @@ async def submit_web_visit(writer: Writer, latch: CaptureLatch, token: object, d
 
     def authorize(connection: sqlite3.Connection) -> bool:
         current = current_request(connection, request)
-        return current is not None and device_policy_allows(connection, token=token, device_id=device_id, request=current,
-                                    latch=latch, origin=origin, clock=now) and all(matches_live(connection, item, now) for item in checked)
+        def valid() -> bool:
+            return current is not None and device_policy_allows(connection, token=token, device_id=device_id, request=current,
+                                                                  latch=latch, origin=origin, clock=now)
+        return valid() and all(matches_live(connection, item, now) for item in checked) and (not checked or valid())
 
     def record(connection: sqlite3.Connection) -> VisitResult | None:
         current = current_request(connection, request)
