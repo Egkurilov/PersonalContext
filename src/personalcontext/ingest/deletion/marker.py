@@ -35,17 +35,24 @@ def deletion_marker(key: object, event_id: object, source_id: object, source_key
     return DeletionMarker(event, source, integrity)
 
 
-def matches_marker(marker: object, key: object, event_id: object, source_id: object, source_key: object) -> bool:
-    """Reject modified markers or wrong keys; journal completeness is a caller responsibility."""
-    if (not isinstance(marker, DeletionMarker) or type(marker.event_mac) is not bytes or len(marker.event_mac) != 32
+def verify_marker(marker: object, key: object) -> bool:
+    """Authenticate a marker before treating it as deletion state."""
+    if (type(key) is not bytes or len(key) != 32 or not isinstance(marker, DeletionMarker)
+            or type(marker.event_mac) is not bytes or len(marker.event_mac) != 32
             or type(marker.source_mac) is not bytes or len(marker.source_mac) != 32
             or type(marker.integrity_mac) is not bytes or len(marker.integrity_mac) != 32):
         raise ValueError("Invalid deletion marker")
-    candidate = deletion_marker(key, event_id, source_id, source_key)
-    assert isinstance(key, bytes)
     expected = hmac.digest(key, _MARKER_DOMAIN + marker.event_mac + marker.source_mac, hashlib.sha256)
     if not hmac.compare_digest(marker.integrity_mac, expected):
         raise ValueError("Invalid deletion marker")
+    return True
+
+
+def matches_marker(marker: object, key: object, event_id: object, source_id: object, source_key: object) -> bool:
+    """Reject modified markers or wrong keys; journal completeness is a caller responsibility."""
+    verify_marker(marker, key)
+    assert isinstance(marker, DeletionMarker)
+    candidate = deletion_marker(key, event_id, source_id, source_key)
     event_matches = hmac.compare_digest(marker.event_mac, candidate.event_mac)
     source_matches = hmac.compare_digest(marker.source_mac, candidate.source_mac)
     return event_matches or source_matches

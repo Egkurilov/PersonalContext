@@ -5,6 +5,11 @@ import sys
 import unittest
 import uuid
 
+from personalcontext.ingest.deletion.chain_vault import (
+    append_protected,
+    new_protected_chain,
+    read_protected,
+)
 from personalcontext.ingest.deletion.key_vault import (
     create_key,
     marker_from_key,
@@ -35,3 +40,15 @@ class DeletionMarkerDpapiTests(unittest.TestCase):
         for bad in (None, b"", b"not-a-dpapi-blob", b"x" * 8193):
             with self.subTest(case=type(bad).__name__), self.assertRaises(ValueError):
                 marker_from_key(bad, event, source, "synthetic-key")
+
+    def test_authenticated_chain_with_user_bound_key(self):
+        protected = create_key()
+        event, source = str(uuid.uuid4()), str(uuid.uuid4())
+        marker = marker_from_key(protected, event, source, "synthetic-key")
+        chain, initial = new_protected_chain(protected)
+        updated, current = append_protected(protected, chain, initial, marker)
+        self.assertEqual(read_protected(protected, updated, current), (marker,))
+        with self.assertRaises(ValueError):
+            read_protected(protected, chain, current)
+        with self.assertRaises(ValueError):
+            read_protected(create_key(), updated, current)
