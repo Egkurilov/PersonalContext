@@ -8,6 +8,7 @@ import uuid
 from personalcontext.ingest.deletion.chain_vault import (
     append_protected,
     new_protected_chain,
+    prepare_protected_record,
     read_protected,
     recover_protected,
 )
@@ -48,6 +49,8 @@ class DeletionMarkerDpapiTests(unittest.TestCase):
         marker = marker_from_key(protected, event, source, "synthetic-key")
         chain, initial = new_protected_chain(protected)
         updated, current = append_protected(protected, chain, initial, marker)
+        record, prepared = prepare_protected_record(protected, initial, marker)
+        self.assertEqual((chain + record, prepared), (updated, current))
         self.assertEqual(read_protected(protected, updated, current), (marker,))
         self.assertEqual(recover_protected(protected, updated, initial), ((marker,), current))
         with self.assertRaises(ValueError):

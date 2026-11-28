@@ -5,7 +5,12 @@ import unittest
 import uuid
 from dataclasses import replace
 
-from personalcontext.ingest.deletion.chain import append_marker, new_chain, read_chain
+from personalcontext.ingest.deletion.chain import (
+    append_marker,
+    new_chain,
+    prepare_record,
+    read_chain,
+)
 from personalcontext.ingest.deletion.marker import deletion_marker
 
 
@@ -57,3 +62,18 @@ class DeletionJournalChainTests(unittest.TestCase):
                         replace(checkpoint, generation=b"short")):
             with self.subTest(checkpoint=repr(invalid)), self.assertRaises(ValueError):
                 read_chain(self.key, chain, invalid)
+
+    def test_streaming_record_matches_full_append_and_rejects_forged_checkpoint(self):
+        chain, checkpoint = new_chain(self.key)
+        first, first_checkpoint = append_marker(self.key, chain, checkpoint, self.first)
+        record, next_checkpoint = prepare_record(self.key, first_checkpoint, self.second)
+        expected, expected_checkpoint = append_marker(self.key, first, first_checkpoint, self.second)
+        self.assertEqual(first + record, expected)
+        self.assertEqual(next_checkpoint, expected_checkpoint)
+        for forged in (replace(first_checkpoint, count=0), replace(first_checkpoint, head=secrets.token_bytes(32)),
+                       replace(first_checkpoint, generation=secrets.token_bytes(16)),
+                       replace(first_checkpoint, authenticator=secrets.token_bytes(32))):
+            with self.subTest(checkpoint=repr(forged)), self.assertRaises(ValueError):
+                prepare_record(self.key, forged, self.second)
+        with self.assertRaises(ValueError):
+            prepare_record(secrets.token_bytes(32), first_checkpoint, self.second)

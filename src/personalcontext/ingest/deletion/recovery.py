@@ -6,11 +6,11 @@ from personalcontext.ingest.deletion.chain import (
     _HEADER,
     _MAX_RECORDS,
     _RECORD,
-    Checkpoint,
     _check_key,
     _next,
     read_chain,
 )
+from personalcontext.ingest.deletion.checkpoint import Checkpoint, make_checkpoint
 from personalcontext.ingest.deletion.marker import DeletionMarker, verify_marker
 
 
@@ -36,4 +36,4 @@ def recover_extension(key: object, raw: object, trusted: object) -> tuple[tuple[
         if not hmac.compare_digest(head, tag):
             raise ValueError("Invalid deletion journal")
         suffix.append(marker)
-    return tuple(suffix), Checkpoint(trusted.generation, count, head)
+    return tuple(suffix), make_checkpoint(secret, trusted.generation, count, head)
