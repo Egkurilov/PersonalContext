@@ -1,5 +1,6 @@
 """Check frozen restore revokes synthetic credentials and pauses consent."""
 
+import hashlib
 import os
 import sqlite3
 import subprocess
@@ -56,9 +57,30 @@ def main():
             assert save_policy(connection, owner.token, owner.csrf, 1, draft, 1006).status == "ok"
             connection.commit()
             backup = backup_database(connection, path)
+            connection.execute("INSERT INTO jobs(idempotency_key,kind,status) VALUES ('synthetic-job','event.normalize.v1','pending')")
+            connection.execute("INSERT INTO events(event_id,device_id,source_id,source_event_key,body_hash,"
+                               "kind,started_at,observed_at,timezone,granularity,quality,policy_version,"
+                               "consent_scope,payload_json,provenance_json,received_at,expires_at,job_key) "
+                               "VALUES (?,?,?,?,?,'web_visit','2026-01-01T00:00:00Z',"
+                               "'2026-01-01T00:00:00Z','UTC','point','measured',1,'metadata',"
+                               "'{}','{}',1,2,'synthetic-job')",
+                               ("00000000-0000-4000-8000-000000000000", device.device_id,
+                                source.source_id, "synthetic-key", b"a" * 32))
+            connection.commit()
+            event_backup = backup_database(connection, path)
+            backup_digest = hashlib.sha256(event_backup.read_bytes()).digest()
+            connection.execute("DELETE FROM events")
+            connection.execute("DELETE FROM jobs WHERE idempotency_key='synthetic-job'")
+            connection.commit()
         restored = Path(directory) / "restored.db"
         env = os.environ.copy()
         env["LOCALAPPDATA"] = directory
+        blocked = Path(directory) / "blocked.db"
+        failure = subprocess.run([str(executable), "--restore", str(event_backup), str(blocked)], env=env,
+                                 capture_output=True, timeout=20, check=False)
+        assert failure.returncode != 0 and not blocked.exists()
+        assert b"Event restore requires deletion reconciliation" in failure.stderr
+        assert hashlib.sha256(event_backup.read_bytes()).digest() == backup_digest
         subprocess.run([str(executable), "--restore", str(backup), str(restored)], env=env, check=True,
                        capture_output=True, timeout=20)
         with closing(sqlite3.connect(restored)) as connection:
