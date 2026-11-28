@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
+from smoke_device_isolation import check_devices
 from smoke_local_credentials import check_local_credentials
 from smoke_policy_restart import restart_and_check
 from smoke_privacy_filters import check_filters
@@ -87,20 +88,7 @@ def main():
             with opener.open(ORIGIN + "/api/v1/privacy/policy", timeout=5) as response:
                 result = json.load(response)
                 assert result["paused"] is True and result["local_paused"] is True
-            with post("/api/v1/devices/pairing-codes", {"scopes": "heartbeat"}, csrf) as response:
-                pairing = json.load(response)["code"]
-            with post("/api/v1/devices/enroll", {"code": pairing}) as response:
-                device = json.load(response)
-            with post("/api/v1/device/heartbeat", {"device_id": device["device_id"]}, bearer=device["token"]) as response:
-                assert response.status == 204
-            with post("/api/v1/devices/" + device["device_id"] + "/revoke", {}, csrf) as response:
-                assert response.status == 204
-            try:
-                post("/api/v1/device/heartbeat", {"device_id": device["device_id"]}, bearer=device["token"])
-            except HTTPError as error:
-                assert error.code == 401
-            else:
-                raise AssertionError("Revoked device remains authorized")
+            device = check_devices(post, opener, ORIGIN, csrf)
             with opener.open(ORIGIN + "/api/v1/audit", timeout=5) as response:
                 audit = response.read()
                 assert b'"device_revoke"' in audit and b'"owner_session_rotate"' in audit and device["token"].encode() not in audit
