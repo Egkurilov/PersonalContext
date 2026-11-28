@@ -12,6 +12,8 @@ from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.browser.ledger.record import VisitResult
 from personalcontext.ingest.browser.ledger.record import _record_browser as _record
 from personalcontext.ingest.visit.model import WebVisit
+from personalcontext.ingest.windows.model import AppActive
+from personalcontext.ingest.windows.record import record_app
 from personalcontext.jobs.capture_commit import submit_capture
 from personalcontext.jobs.writer import Writer
 from personalcontext.privacy.capture_policy import CaptureRequest
@@ -59,14 +61,16 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
     values = _parse(raw)
     if not values:
         return []
-    events: list[WebVisit | WebActive | None] = []
+    events: list[WebVisit | WebActive | AppActive | None] = []
     for value in values:
-        event: WebVisit | WebActive | None
+        event: WebVisit | WebActive | AppActive | None
         try:
             if type(value) is not dict:
                 event = None
             elif value.get("kind") == "web_active":
                 event = WebActive.model_validate(value)
+            elif value.get("kind") == "app_active":
+                event = AppActive.model_validate(value)
             else:
                 event = WebVisit.model_validate(value)
         except (ValidationError, ValueError, TypeError):
@@ -90,7 +94,10 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
             request = CaptureRequest(event.source_id, event.consent_scope, event.policy_version,
                                      context.private, context.sensitivity)
             current = current_request(connection, request)
-            outcome = _record(connection, event, current, context, latch, now) if current and allowed(connection, current) else None
+            outcome = None
+            if current and allowed(connection, current):
+                outcome = (record_app(connection, event, current, context, latch, now) if isinstance(event, AppActive)
+                           else _record(connection, event, current, context, latch, now))
             results.append(outcome if outcome is not None else "rejected")
             if outcome is not None:
                 assert current is not None

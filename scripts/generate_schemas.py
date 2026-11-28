@@ -13,6 +13,7 @@ from personalcontext.contracts.event_temporal import EventTemporal
 from personalcontext.contracts.health import HealthResponse, ReadinessResponse
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.visit.model import WebVisit
+from personalcontext.ingest.windows.model import AppActive
 
 
 def main() -> None:
@@ -25,11 +26,12 @@ def main() -> None:
         ("event-temporal", EventTemporal),
         ("web-visit", WebVisit),
         ("web-active", WebActive),
+        ("app-active", AppActive),
     )
     for name, contract in contracts:
         schema = TypeAdapter(contract).json_schema()
         schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
-        indent = None if name in ("web-visit", "web-active") else 2
+        indent = None if name in ("web-visit", "web-active", "app-active") else 2
         (root / f"{name}.v1.schema.json").write_text(json.dumps(schema, indent=indent, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
