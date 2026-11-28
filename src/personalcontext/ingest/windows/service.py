@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pydantic import ValidationError
 
 from personalcontext.ingest.browser.ledger.current_policy import current_request
+from personalcontext.ingest.ledger.expiry import matches_live
 from personalcontext.ingest.ledger.record import VisitResult
 from personalcontext.ingest.windows.model import AppActive
 from personalcontext.ingest.windows.record import record_app
@@ -32,15 +33,20 @@ async def submit_app_active(writer: Writer, latch: CaptureLatch, token: object, 
         return "rejected"
     now = clock or (lambda: datetime.now(UTC))
     request = CaptureRequest(event.source_id, event.consent_scope, event.policy_version, context.private, context.sensitivity)
+    checked: list[AppActive] = []
 
     def authorize(connection: sqlite3.Connection) -> bool:
         current = current_request(connection, request)
         return current is not None and device_policy_allows(connection, token=token, device_id=device_id,
-                                                             request=current, latch=latch, origin=origin, clock=now)
+                                                             request=current, latch=latch, origin=origin, clock=now) and all(
+            matches_live(connection, item, now) for item in checked)
 
     def record(connection: sqlite3.Connection) -> VisitResult | None:
         current = current_request(connection, request)
-        return record_app(connection, event, current, context, latch, now) if current else None
+        result = record_app(connection, event, current, context, latch, now) if current else None
+        if result is not None:
+            checked.append(event)
+        return result
 
     result: VisitResult | None = await submit_capture(writer, latch, record, authorize)
     return result if result is not None else "rejected"

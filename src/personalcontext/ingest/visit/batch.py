@@ -11,6 +11,7 @@ from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.browser.ledger.record import VisitResult
 from personalcontext.ingest.browser.ledger.record import _record_browser as _record
+from personalcontext.ingest.ledger.expiry import matches_live
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.windows.model import AppActive
 from personalcontext.ingest.windows.record import record_app
@@ -80,6 +81,7 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
         return ["rejected"] * len(events)
     now = clock or (lambda: datetime.now(UTC))
     authorized: list[CaptureRequest] = []
+    checked: list[WebVisit | WebActive | AppActive] = []
 
     def allowed(connection: sqlite3.Connection, request: CaptureRequest) -> bool:
         return device_policy_allows(connection, token=token, device_id=device_id, request=request,
@@ -102,7 +104,9 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
             if outcome is not None:
                 assert current is not None
                 authorized.append(current)
+                checked.append(event)
         return results
 
-    result = await submit_capture(writer, latch, execute, lambda c: all(allowed(c, item) for item in authorized))
+    result = await submit_capture(writer, latch, execute, lambda c: all(allowed(c, item) for item in authorized)
+                                  and all(matches_live(c, item, now) for item in checked))
     return result if result is not None else ["rejected"] * len(events)
