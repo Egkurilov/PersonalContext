@@ -20,6 +20,10 @@ The pinned client negotiated TLS 1.3 and received the expected HTTP 403 for an
 unlisted loopback peer; an untrusted certificate and plaintext HTTP were
 rejected. Both loopback ports were closed afterward. This does not verify real
 firewall enforcement, private-interface binding or separate-device LAN access.
+The frontend transport tests run in CI and verify that each mutation obtains a
+fresh CSRF token and that a failed or malformed CSRF response prevents sending
+the synthetic key passphrase. These are mocked transport tests, not browser or
+network security acceptance.
 
 1. A local owner with a valid session, exact Origin and CSRF explicitly asks to
    start the currently saved candidate by revision. Restart does not activate it.
