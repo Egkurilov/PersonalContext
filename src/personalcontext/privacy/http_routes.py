@@ -9,8 +9,9 @@ from fastapi.responses import JSONResponse, Response
 
 from personalcontext.auth.http_input import read_json
 from personalcontext.auth.http_routes import check_origin, error
-from personalcontext.auth.owner_sessions import authorize_mutation, session_active
+from personalcontext.auth.owner_sessions import session_active
 from personalcontext.privacy.capture_policy import CapturePolicy
+from personalcontext.privacy.owner_http.pause_auth import authorize_pause
 from personalcontext.privacy.owner_http.response import failure, policy_response
 from personalcontext.privacy.policy_input import parse_policy
 from personalcontext.privacy.policy_pause import pause_policy
@@ -32,16 +33,6 @@ async def get_policy(request: Request) -> Response:
     if not active:
         return error(401, "unauthorized")
     return policy_response(policy, request.app.state.capture_latch) if policy is not None else error(503, "unavailable")
-
-
-async def authorize_pause(request: Request) -> bool:
-    token, csrf = request.cookies.get("pc_session"), request.headers.get("x-csrf-token")
-
-    def authorize(connection: sqlite3.Connection) -> bool:
-        connection.execute("BEGIN IMMEDIATE")
-        return authorize_mutation(connection, token, csrf, int(time.time()))
-
-    return bool(await request.app.state.scheduler.writer.submit(authorize))
 
 
 @router.patch("/policy", response_model=None)

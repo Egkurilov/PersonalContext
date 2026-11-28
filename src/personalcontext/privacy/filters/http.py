@@ -9,10 +9,11 @@ from fastapi.responses import JSONResponse, Response
 
 from personalcontext.auth.http_input import read_json
 from personalcontext.auth.http_routes import check_origin, error
-from personalcontext.auth.owner_sessions import authorize_mutation, session_active
+from personalcontext.auth.owner_sessions import session_active
 from personalcontext.privacy.filters.input import parse_filters
 from personalcontext.privacy.filters.rules import FIELDS, FilterRules
 from personalcontext.privacy.filters.store import load_filters, save_filters
+from personalcontext.privacy.owner_http.pause_auth import authorize_pause
 from personalcontext.privacy.policy_store import load_policy
 
 router = APIRouter(prefix="/api/v1/privacy/filters")
@@ -53,12 +54,8 @@ async def update_filters(request: Request) -> Response:
     version, rules = parsed
     token, csrf = request.cookies.get("pc_session"), request.headers.get("x-csrf-token")
 
-    def authorize(connection: sqlite3.Connection) -> bool:
-        connection.execute("BEGIN IMMEDIATE")
-        return authorize_mutation(connection, token, csrf, int(time.time()))
-
     try:
-        if not await request.app.state.scheduler.writer.submit(authorize):
+        if not await authorize_pause(request):
             return error(403, "forbidden")
         latch = request.app.state.capture_latch
         latch.pause()
