@@ -52,7 +52,7 @@ def create_session(connection: sqlite3.Connection, expected_hash: str, now: int)
     return SessionSecrets(token=token, csrf=csrf)
 
 
-def _session(connection: sqlite3.Connection, token: object, now: int) -> bytes | None:
+def _session(connection: sqlite3.Connection, token: object, now: int, *, touch: bool = True) -> bytes | None:
     digest = _digest(token)
     if digest is None or not _valid_time(now):
         return None
@@ -64,7 +64,8 @@ def _session(connection: sqlite3.Connection, token: object, now: int) -> bytes |
     csrf_hash, credential_hash, issued, expires, last_seen = row
     if (type(issued) is not int or type(expires) is not int or type(last_seen) is not int
             or not issued <= last_seen < expires or now < last_seen or now >= expires):
-        connection.execute("DELETE FROM owner_sessions WHERE token_hash=?", (digest,))
+        if touch:
+            connection.execute("DELETE FROM owner_sessions WHERE token_hash=?", (digest,))
         return None
     current = find_owner_hash(connection)
     if (not isinstance(csrf_hash, bytes) or len(csrf_hash) != 32
@@ -76,7 +77,7 @@ def _session(connection: sqlite3.Connection, token: object, now: int) -> bytes |
     assert current is not None
     if not hmac.compare_digest(credential_hash, hashlib.sha256(current.encode("ascii")).digest()):
         return None
-    if now > last_seen:
+    if touch and now > last_seen:
         connection.execute("UPDATE owner_sessions SET last_seen=? WHERE token_hash=?", (now, digest))
     return csrf_hash
 
