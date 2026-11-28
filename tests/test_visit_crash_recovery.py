@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import unittest
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import test_web_visit_guards as fixture
@@ -12,6 +13,7 @@ from test_web_visit_ledger import synthetic_event
 
 from personalcontext.ingest.visit.batch import submit_visit_batch
 from personalcontext.jobs.writer import Writer
+from personalcontext.privacy.policy_store import PolicyDraft, save_policy
 from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.privacy.sanitizer.rules import SanitizerContext
 
@@ -66,8 +68,14 @@ class VisitCrashTests(unittest.IsolatedAsyncioTestCase):
             parent.close()
             self.writer = Writer(self.path, on_storage_failure=self.latch.pause)
             await self.writer.start()
+        self.latch.pause()
+        self.assertTrue(self.latch.drain())
+        grant = PolicyDraft(False, 600, frozenset({self.source}), frozenset(), frozenset({(self.source, "metadata")}))
+        await self.writer.submit(partial(save_policy, token=self.owner.token, csrf=self.owner.csrf,
+                                         expected_version=3, draft=grant, now=1017))
+        self.assertTrue(self.latch.resume_if_unchanged(self.latch.generation()))
         context = SanitizerContext(allowed_domains=frozenset({"example.org"}), private=False, sensitivity="ordinary")
         result = await submit_visit_batch(self.writer, self.latch, device.token, device.device_id, raw, context,
-                                          clock=lambda: datetime.fromtimestamp(1016, UTC))
+                                          clock=lambda: datetime.fromtimestamp(1018, UTC))
         self.assertEqual(result, ["duplicate"])
         self.assertEqual(await self.counts(), (1, 1))

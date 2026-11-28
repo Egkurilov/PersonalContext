@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
+from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.browser.ledger.record import VisitResult, _record_browser
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.jobs.capture_commit import submit_capture
@@ -32,8 +33,13 @@ async def submit_web_visit(writer: Writer, latch: CaptureLatch, token: object, d
     request = CaptureRequest(event.source_id, event.consent_scope, event.policy_version, context.private, context.sensitivity)
 
     def authorize(connection: sqlite3.Connection) -> bool:
-        return device_policy_allows(connection, token=token, device_id=device_id, request=request,
+        current = current_request(connection, request)
+        return current is not None and device_policy_allows(connection, token=token, device_id=device_id, request=current,
                                     latch=latch, origin=origin, clock=now)
 
-    result: VisitResult | None = await submit_capture(writer, latch, lambda c: _record_browser(c, event, request, context, latch, now), authorize)
+    def record(connection: sqlite3.Connection) -> VisitResult | None:
+        current = current_request(connection, request)
+        return _record_browser(connection, event, current, context, latch, now) if current else None
+
+    result: VisitResult | None = await submit_capture(writer, latch, record, authorize)
     return result if result is not None else "rejected"

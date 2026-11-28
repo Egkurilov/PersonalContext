@@ -63,7 +63,11 @@ def _record_browser(connection: sqlite3.Connection, event: WebVisit | WebActive,
                for row in existing):
             raise sqlite3.DatabaseError("Event outbox unavailable")
         expected = (event.event_id, event.source_id, event.source_event_key, digest, "event:" + event.event_id, "event.normalize.v1")
-        return "duplicate" if existing == [expected] else "conflict"
+        if existing == [expected]:
+            return "duplicate"
+        return "conflict" if event.policy_version == request.policy_version else None
+    if event.policy_version != request.policy_version:
+        return None
     policy = connection.execute("SELECT issued_at FROM capture_policy WHERE singleton=1 AND version=?",
                                 (event.policy_version,)).fetchone()
     if policy is None or type(policy[0]) is not int or policy[0] < 0:

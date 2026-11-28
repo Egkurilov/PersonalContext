@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pydantic import ValidationError
 
 from personalcontext.ingest.active.model import WebActive
+from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.browser.ledger.record import VisitResult
 from personalcontext.ingest.browser.ledger.record import _record_browser as _record
 from personalcontext.ingest.visit.model import WebVisit
@@ -88,10 +89,12 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
                 continue
             request = CaptureRequest(event.source_id, event.consent_scope, event.policy_version,
                                      context.private, context.sensitivity)
-            outcome = _record(connection, event, request, context, latch, now) if allowed(connection, request) else None
+            current = current_request(connection, request)
+            outcome = _record(connection, event, current, context, latch, now) if current and allowed(connection, current) else None
             results.append(outcome if outcome is not None else "rejected")
             if outcome is not None:
-                authorized.append(request)
+                assert current is not None
+                authorized.append(current)
         return results
 
     result = await submit_capture(writer, latch, execute, lambda c: all(allowed(c, item) for item in authorized))
