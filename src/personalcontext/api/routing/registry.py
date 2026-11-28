@@ -8,6 +8,7 @@ from personalcontext.auth.rotation_http import router as rotation_router
 from personalcontext.devices.device_http import router as device_access_router
 from personalcontext.devices.extension_http import router as extension_router
 from personalcontext.devices.http_routes import router as device_router
+from personalcontext.jobs.status_http import router as jobs_status_router
 from personalcontext.mcp_auth.http import router as mcp_auth_router
 from personalcontext.network.firewall.http import router as firewall_router
 from personalcontext.network.listener.http import router as listener_router
@@ -22,5 +23,5 @@ from personalcontext.sources.http_routes import router as sources_router
 def register_routes(app: FastAPI) -> None:
     for router in (auth_router, rotation_router, audit_router, mcp_auth_router, device_router, device_access_router,
                    extension_router, privacy_router, filters_router, preview_router, config_router, sources_router,
-                   private_settings_router, firewall_router, listener_router):
+                   private_settings_router, firewall_router, listener_router, jobs_status_router):
         app.include_router(router)
