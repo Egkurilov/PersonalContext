@@ -2,6 +2,15 @@
 
 The private listener is off on every process start. Its API and limitations are:
 
+The owner dashboard now exposes local-only controls after sign-in: save an
+existing encrypted key and certificate, check the firewall, and explicitly
+start or stop the listener. The controls never run automatically and are not
+shown over the private HTTPS listener. A synthetic browser check verified
+sign-in, the disabled initial state and rejection of missing TLS files, including
+clearing the password field. Successful start/stop through the new UI and
+separate-device network access remain unverified; API/lifecycle tests are
+separate evidence and do not prove those UI paths.
+
 1. A local owner with a valid session, exact Origin and CSRF explicitly asks to
    start the currently saved candidate by revision. Restart does not activate it.
 2. Before binding, check that the selected interface is physical and up, every
