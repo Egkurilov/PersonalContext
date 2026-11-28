@@ -1,9 +1,11 @@
 """Subprocess helper for synthetic full-app lifespan crash tests."""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from test_sources_http import CANDIDATE, ORIGIN
@@ -11,6 +13,7 @@ from test_web_visit_ledger import synthetic_event
 
 from personalcontext.app import create_app
 from personalcontext.ingest.visit.batch import submit_visit_batch
+from personalcontext.jobs import repository
 from personalcontext.privacy.sanitizer.rules import SanitizerContext
 
 
@@ -41,4 +44,25 @@ def commit_then_wait(path, pipe, device, source):
             return
         # Marker is test instrumentation; the client acknowledgement is withheld.
         pipe.send(("committed", raw))
+        pipe.recv()
+
+
+def lease_then_wait(path, pipe):
+    app = create_app(Path(path))
+    claim = repository.claim
+
+    def short_lease(connection, kinds, lease_seconds):
+        return claim(connection, kinds, 5)
+
+    async def handler(_key):
+        pipe.send("leased")
+        await asyncio.Event().wait()
+
+    with (patch.object(repository, "claim", side_effect=short_lease),
+          TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 1000)) as client):
+        async def register():
+            app.state.scheduler.handlers["synthetic.lease"] = handler
+            await app.state.scheduler.enqueue("synthetic.lease", "synthetic-lease-job")
+
+        client.portal.call(register)
         pipe.recv()
