@@ -1,0 +1,43 @@
+"""Only validated event identity is retained in keyed deletion markers."""
+
+import secrets
+import unittest
+import uuid
+
+from personalcontext.ingest.deletion.marker import deletion_marker, matches_marker
+
+
+class DeletionMarkerTests(unittest.TestCase):
+    def test_matches_either_identity_but_separates_sources_and_keys(self):
+        key, other_key = secrets.token_bytes(32), secrets.token_bytes(32)
+        event, other_event, source, other_source = (str(uuid.uuid4()) for _ in range(4))
+        marker = deletion_marker(key, event, source, "synthetic-key")
+        self.assertTrue(matches_marker(marker, key, event, other_source, "different-key"))
+        self.assertTrue(matches_marker(marker, key, other_event, source, "synthetic-key"))
+        self.assertFalse(matches_marker(marker, key, other_event, other_source, "synthetic-key"))
+        self.assertFalse(matches_marker(marker, key, other_event, source, "different-key"))
+        self.assertFalse(matches_marker(marker, other_key, event, source, "synthetic-key"))
+        self.assertEqual(marker, deletion_marker(key, event.upper(), source.upper(), "synthetic-key"))
+        self.assertNotEqual(marker.event_mac, marker.source_mac)
+
+    def test_markers_do_not_retain_raw_identity_or_invalid_input(self):
+        key, event, source = secrets.token_bytes(32), str(uuid.uuid4()), str(uuid.uuid4())
+        raw_key = "synthetic-source-key"
+        marker = deletion_marker(key, event, source, raw_key)
+        for value in (event, source, raw_key, key.hex()):
+            self.assertNotIn(value, repr(marker))
+        for bad in (None, b"", b"x" * 31, b"x" * 33, "not-bytes"):
+            with self.subTest(case=type(bad).__name__), self.assertRaises(ValueError):
+                deletion_marker(bad, event, source, raw_key)
+        for bad in (None, "", "not-a-uuid", "00000000-0000-1000-8000-000000000000"):
+            with self.subTest(case=repr(bad)), self.assertRaises(ValueError):
+                deletion_marker(key, bad, source, raw_key)
+        for bad in ("", "a/b", "password=synthetic", "x" * 65, None):
+            with self.subTest(case=repr(bad)), self.assertRaises(ValueError):
+                deletion_marker(key, event, source, bad)
+
+    def test_malformed_marker_fails_closed(self):
+        key, event, source = secrets.token_bytes(32), str(uuid.uuid4()), str(uuid.uuid4())
+        for value in (None, (b"x", b"y"), b"x" * 64):
+            with self.subTest(case=type(value).__name__), self.assertRaises(ValueError):
+                matches_marker(value, key, event, source, "synthetic-key")
