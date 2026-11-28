@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
+from personalcontext.contracts.ingest_batch import MAX_BATCH_ITEMS
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.browser.ledger.record import VisitResult
@@ -23,7 +24,6 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.privacy.sanitizer.rules import SanitizerContext, valid_context
 
 _MAX_BYTES = 1024 * 1024
-_MAX_ITEMS = 100
 
 
 class InvalidBatch(ValueError):
@@ -50,7 +50,7 @@ def _parse(raw: object) -> list[object]:
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=_object, parse_constant=_constant)
     except (UnicodeError, ValueError, RecursionError) as error:
         raise InvalidBatch("Invalid batch") from error
-    if type(value) is not list or len(value) > _MAX_ITEMS:
+    if type(value) is not list or len(value) > MAX_BATCH_ITEMS:
         raise InvalidBatch("Invalid batch")
     return value
 

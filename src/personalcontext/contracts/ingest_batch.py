@@ -1,0 +1,13 @@
+"""Structural contract for currently implemented internal ingest event kinds."""
+
+from typing import Annotated
+
+from pydantic import Field
+
+from personalcontext.ingest.active.model import WebActive
+from personalcontext.ingest.visit.model import WebVisit
+from personalcontext.ingest.windows.model import AppActive
+
+MAX_BATCH_ITEMS = 100
+ImplementedEvent = Annotated[WebVisit | WebActive | AppActive, Field(discriminator="kind")]
+ImplementedBatch = Annotated[list[ImplementedEvent], Field(max_length=MAX_BATCH_ITEMS)]
