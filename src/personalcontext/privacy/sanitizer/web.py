@@ -1,5 +1,6 @@
 """Explicit-domain metadata filtering; no fetch or raw-payload persistence."""
 
+import html
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -40,7 +41,8 @@ def _safe_path(path: str) -> str | None:
         if any(part in (".", "..") for part in decoded.split("/")):
             return None
         clean = sanitize_text(decoded, 8192)
-        if (clean is None or _PERCENT.search(clean) or _SENSITIVE.search(clean) or "\\" in clean or "//" in clean
+        if (clean is None or html.unescape(clean) != clean or _PERCENT.search(clean) or _SENSITIVE.search(clean)
+                or "\\" in clean or "//" in clean
                 or any(part in (".", "..") for part in clean.split("/"))):
             return None
         return quote(clean, safe="/-._~")

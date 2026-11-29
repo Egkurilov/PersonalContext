@@ -65,12 +65,19 @@ class SanitizerTests(unittest.TestCase):
 
     def test_text_rejects_secret_pii_markup_and_oversized_content(self):
         self.assertEqual(sanitize_text("Синтетический пример текста", 16384), "Синтетический пример текста")
+        self.assertEqual(sanitize_text("Книги &amp; заметки", 2048), "Книги & заметки")
         for text in ("Contact synthetic@example.org", "пользователь@пример.рф", "+7 (999) 111-22-33",
                      "192.0.2.1", "2001:db8::1", "<form>synthetic</form>", "synthetic <input value=example",
                      "Bearer " + "x" * 40, "api" + "_key=" + "synthetic-value", "пароль" + ": пример",
                      "api%255Fkey%253Dsynthetic", "x" * 32, "x" * 16385):
             self.assertIsNone(sanitize_text(text, 16384))
         self.assertIsNone(sanitize_text("synthetic", True))
+
+    def test_deeply_nested_entities_cannot_hide_sensitive_text(self):
+        value = "&#112;assword: synthetic"
+        for _ in range(7):
+            self.assertIsNone(sanitize_text(value, 2048))
+            value = value.replace("&", "&amp;")
 
     def test_deny_suffix_and_sensitive_domain_cannot_be_overridden_by_allow(self):
         context = replace(self.context, allowed_domains=frozenset({"sub.example.org", "bank.example.org"}),
