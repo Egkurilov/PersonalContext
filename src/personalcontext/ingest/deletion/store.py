@@ -89,14 +89,20 @@ def append_identity(root: Path, event_id: object, source_id: object, source_key:
     """Durably append one marker before advancing the protected checkpoint."""
     try:
         with protected_store(root):
-            protected, _, _, checkpoint = _load_locked(root)
-            marker = marker_from_key(protected, event_id, source_id, source_key)
-            record, updated = prepare_protected_record(protected, checkpoint, marker)
-            with (root / "journal.bin").open("ab") as output:
-                output.write(record)
-                output.flush()
-                os.fsync(output.fileno())
-            replace_anchor(root, seal_checkpoint(protected, updated))
-            return updated
+            return _append_locked(root, event_id, source_id, source_key)
     except Exception:  # noqa: BLE001 - no filesystem or protected material in errors
         raise ValueError("Deletion storage unavailable") from None
+
+
+def _append_locked(root: Path, event_id: object, source_id: object, source_key: object,
+                   *, expected_generation: str | None = None) -> Checkpoint:
+    """Caller holds protected_store; validate generation before touching the journal."""
+    protected, _, _, checkpoint = _load_locked(root, expected_generation=expected_generation)
+    marker = marker_from_key(protected, event_id, source_id, source_key)
+    record, updated = prepare_protected_record(protected, checkpoint, marker)
+    with (root / "journal.bin").open("ab") as output:
+        output.write(record)
+        output.flush()
+        os.fsync(output.fileno())
+    replace_anchor(root, seal_checkpoint(protected, updated))
+    return updated

@@ -14,6 +14,7 @@ class CaptureLatch:
         self._paused = True
         self._generation = 0
         self._draining = False
+        self._recovery_token: int | None = None
         self._clock_wall: float | None = None
         self._clock_mono: float | None = None
         self._clock_high: float | None = None
@@ -51,13 +52,29 @@ class CaptureLatch:
             self._generation += 1
             self._draining = True
 
+    def require_recovery(self) -> int:
+        """Block resumption until the matching protected recovery succeeds."""
+        with self._lock:
+            self._paused, self._draining = True, True
+            self._generation += 1
+            self._recovery_token = self._generation
+            return self._generation
+
+    def recovery_completed(self, token: int) -> bool:
+        with self._lock:
+            if type(token) is not int or self._recovery_token is None or token != self._recovery_token:
+                return False
+            self._recovery_token = None
+            return True
+
     def generation(self) -> int:
         with self._lock:
             return self._generation
 
     def resume_if_unchanged(self, generation: int) -> bool:
         with self._lock:
-            if type(generation) is not int or generation != self._generation or self._draining:
+            if (type(generation) is not int or generation != self._generation or self._draining
+                    or self._recovery_token is not None):
                 return False
             self._paused = False
             return True

@@ -15,44 +15,51 @@ def reconcile_ledger(connection: sqlite3.Connection, *, root: Path, expected_gen
     if connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
         raise ValueError("Deletion reconciliation unavailable")
     with protected_store(root):
-        try:
-            protected, _, markers, checkpoint = _load_locked(root, expected_generation=expected_generation)
-        except OSError:
-            raise ValueError("Deletion reconciliation unavailable") from None
-        if expected_generation is not None and checkpoint.generation.hex() != expected_generation:
+        return _reconcile_locked(connection, root=root, expected_generation=expected_generation)
+
+
+def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_generation: str | None = None) -> int:
+    """Caller holds protected_store throughout journal validation and SQLite commit."""
+    if connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
+        raise ValueError("Deletion reconciliation unavailable")
+    try:
+        protected, _, markers, checkpoint = _load_locked(root, expected_generation=expected_generation)
+    except OSError:
+        raise ValueError("Deletion reconciliation unavailable") from None
+    if expected_generation is not None and checkpoint.generation.hex() != expected_generation:
+        raise ValueError("Deletion reconciliation unavailable")
+    key = _open_key(protected)
+    event_macs = {marker.event_mac for marker in markers}
+    source_macs = {marker.source_mac for marker in markers}
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        if (connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
+                or not supported_tables(connection)):
             raise ValueError("Deletion reconciliation unavailable")
-        key = _open_key(protected)
-        event_macs = {marker.event_mac for marker in markers}
-        source_macs = {marker.source_mac for marker in markers}
-        connection.execute("BEGIN IMMEDIATE")
-        try:
-            if (connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
-                    or not supported_tables(connection)):
+        if connection.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
+                              "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
+            raise ValueError("Deletion reconciliation unavailable")
+        rows = connection.execute(
+            "SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
+            "FROM events e LEFT JOIN jobs j ON j.idempotency_key=e.job_key"
+        )
+        remove: list[tuple[str, str]] = []
+        for event_id, source_id, source_key, job_key, kind, status in rows:
+            if (not isinstance(event_id, str) or job_key != "event:" + event_id
+                    or kind != "event.normalize.v1" or status not in ("pending", "running", "done", "failed")):
                 raise ValueError("Deletion reconciliation unavailable")
-            if connection.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
-                                  "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
+            candidate = deletion_marker(key, event_id, source_id, source_key)
+            if candidate.event_mac in event_macs or candidate.source_mac in source_macs:
+                if status == "running":
+                    raise ValueError("Deletion reconciliation unavailable")
+                remove.append((event_id, job_key))
+        for event_id, job_key in remove:
+            if connection.execute("DELETE FROM events WHERE event_id=? AND job_key=?", (event_id, job_key)).rowcount != 1:
                 raise ValueError("Deletion reconciliation unavailable")
-            rows = connection.execute(
-                "SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
-                "FROM events e LEFT JOIN jobs j ON j.idempotency_key=e.job_key"
-            )
-            remove: list[tuple[str, str]] = []
-            for event_id, source_id, source_key, job_key, kind, status in rows:
-                if (not isinstance(event_id, str) or job_key != "event:" + event_id
-                        or kind != "event.normalize.v1" or status not in ("pending", "running", "done", "failed")):
-                    raise ValueError("Deletion reconciliation unavailable")
-                candidate = deletion_marker(key, event_id, source_id, source_key)
-                if candidate.event_mac in event_macs or candidate.source_mac in source_macs:
-                    if status == "running":
-                        raise ValueError("Deletion reconciliation unavailable")
-                    remove.append((event_id, job_key))
-            for event_id, job_key in remove:
-                if connection.execute("DELETE FROM events WHERE event_id=? AND job_key=?", (event_id, job_key)).rowcount != 1:
-                    raise ValueError("Deletion reconciliation unavailable")
-                if connection.execute("DELETE FROM jobs WHERE idempotency_key=?", (job_key,)).rowcount != 1:
-                    raise ValueError("Deletion reconciliation unavailable")
-            connection.commit()
-            return len(remove)
-        except BaseException:
-            connection.rollback()
-            raise
+            if connection.execute("DELETE FROM jobs WHERE idempotency_key=?", (job_key,)).rowcount != 1:
+                raise ValueError("Deletion reconciliation unavailable")
+        connection.commit()
+        return len(remove)
+    except BaseException:
+        connection.rollback()
+        raise
