@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -14,6 +15,7 @@ from personalcontext.auth.owner_login import OwnerLogin
 from personalcontext.auth.password_executor import PasswordExecutor
 from personalcontext.contracts.health import HealthResponse, ReadinessResponse
 from personalcontext.demo.seed import DemoResponse, seed_demo
+from personalcontext.ingest.deletion.binding import reconcile_bound
 from personalcontext.jobs.scheduler import Scheduler
 from personalcontext.network.listener.fail_closed import failure_callback
 from personalcontext.network.listener.manager import PrivateListener
@@ -23,7 +25,8 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.storage.initialize import initialize_database
 
 
-def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool = False) -> FastAPI:
+def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool = False,
+               deletion_root: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         initialize_database(database_path)
@@ -35,6 +38,8 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
         executor = PasswordExecutor()
         audit_housekeeping = AuditHousekeeping(scheduler.writer, on_failure=fail_closed)
         try:
+            await scheduler.writer.start()
+            await scheduler.writer.submit(partial(reconcile_bound, root=deletion_root or database_path.parent / "deletion"))
             await scheduler.start()
             await audit_housekeeping.start()
             app.state.owner_login = await OwnerLogin.create(scheduler.writer, executor)

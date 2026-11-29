@@ -1,9 +1,12 @@
 """Hold authenticated deletion state across a guarded capture transaction."""
 
+import hmac
+import sqlite3
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import deletion_marker
 from personalcontext.ingest.deletion.store import _load_locked
@@ -18,14 +21,16 @@ class DeletionGate:
         self._key: bytes | None = None
         self._events: frozenset[bytes] = frozenset()
         self._sources: frozenset[bytes] = frozenset()
+        self._generation: str | None = None
 
     @contextmanager
     def hold(self) -> Iterator[None]:
         with ExitStack() as stack:
             try:
                 stack.enter_context(protected_store(self.root))
-                protected, _, markers, _ = _load_locked(self.root)
+                protected, _, markers, checkpoint = _load_locked(self.root, persist_recovery=False)
                 self._key = _open_key(protected)
+                self._generation = checkpoint.generation.hex()
                 self._events = frozenset(marker.event_mac for marker in markers)
                 self._sources = frozenset(marker.source_mac for marker in markers)
             except Exception:  # noqa: BLE001 - fail closed without storage or identity details
@@ -35,7 +40,20 @@ class DeletionGate:
                 yield
             finally:
                 self._key = None
+                self._generation = None
                 self._events = self._sources = frozenset()
+
+    def require_binding(self, connection: sqlite3.Connection) -> None:
+        try:
+            row = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
+        except sqlite3.Error:
+            self.latch.pause()
+            raise
+        if (not connection.in_transaction or self._generation is None or row is None or not isinstance(row[0], str)
+                or _GENERATION.fullmatch(row[0]) is None
+                or not hmac.compare_digest(self._generation, row[0])):
+            self.latch.pause()
+            raise RuntimeError("Deletion journal unavailable")
 
     def blocks(self, event: Event) -> bool:
         if self._key is None:

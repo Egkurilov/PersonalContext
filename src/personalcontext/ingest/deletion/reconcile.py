@@ -9,15 +9,17 @@ from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
 
 
-def reconcile_ledger(connection: sqlite3.Connection, *, root: Path) -> int:
+def reconcile_ledger(connection: sqlite3.Connection, *, root: Path, expected_generation: str | None = None) -> int:
     """Run on the single writer before capture or event-processing handlers start."""
     if connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
         raise ValueError("Deletion reconciliation unavailable")
     with protected_store(root):
         try:
-            protected, _, markers, _ = _load_locked(root)
+            protected, _, markers, checkpoint = _load_locked(root, expected_generation=expected_generation)
         except OSError:
             raise ValueError("Deletion reconciliation unavailable") from None
+        if expected_generation is not None and checkpoint.generation.hex() != expected_generation:
+            raise ValueError("Deletion reconciliation unavailable")
         key = _open_key(protected)
         event_macs = {marker.event_mac for marker in markers}
         source_macs = {marker.source_mac for marker in markers}

@@ -52,7 +52,8 @@ def initialize_store(root: Path) -> None:
         raise ValueError("Deletion storage unavailable") from None
 
 
-def _load_locked(root: Path) -> tuple[bytes, bytes, tuple[DeletionMarker, ...], Checkpoint]:
+def _load_locked(root: Path, *, expected_generation: str | None = None,
+                 persist_recovery: bool = True) -> tuple[bytes, bytes, tuple[DeletionMarker, ...], Checkpoint]:
     key, anchor, journal = root / "key.dpapi", root / "checkpoint.dpapi", root / "journal.bin"
     initialized = root / ".initialized"
     with (locked_tls_material(root, key, anchor), locked_tls_material(root, key, journal),
@@ -63,9 +64,11 @@ def _load_locked(root: Path) -> tuple[bytes, bytes, tuple[DeletionMarker, ...], 
             raise ValueError("Invalid deletion storage")
         protected = _read(key, 8192)
         checkpoint = open_checkpoint(protected, _read(anchor, 8192))
+        if expected_generation is not None and checkpoint.generation.hex() != expected_generation:
+            raise ValueError("Deletion storage unavailable")
         raw = _read(journal, _HEADER + _MAX_RECORDS * _RECORD)
     _, recovered = recover_protected(protected, raw, checkpoint)
-    if recovered != checkpoint:
+    if recovered != checkpoint and persist_recovery:
         with journal.open("r+b") as output:
             os.fsync(output.fileno())
         replace_anchor(root, seal_checkpoint(protected, recovered))

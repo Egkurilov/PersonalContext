@@ -85,9 +85,13 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
                 checked.append(event)
         return results
 
-    result = await submit_capture(writer, latch, execute,
-                                  lambda c: all(allowed(c, item) for item in dict.fromkeys(authorized))
-                                  and all(matches_live(c, item, now) for item in checked)
-                                  and all(allowed(c, item) for item in dict.fromkeys(authorized)),
+    def validate(connection: sqlite3.Connection) -> bool:
+        if _deletion_gate is not None:
+            _deletion_gate.require_binding(connection)
+        return (all(allowed(connection, item) for item in dict.fromkeys(authorized))
+                and all(matches_live(connection, item, now) for item in checked)
+                and all(allowed(connection, item) for item in dict.fromkeys(authorized)))
+
+    result = await submit_capture(writer, latch, execute, validate,
                                   guard=_deletion_gate.hold if _deletion_gate is not None else None)
     return result if result is not None else ["rejected"] * len(events)

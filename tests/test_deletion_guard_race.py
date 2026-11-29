@@ -16,6 +16,7 @@ import test_web_visit_guards as fixture
 from test_web_visit_ledger import synthetic_event
 
 from personalcontext.ingest.browser.ledger.record import _record_browser
+from personalcontext.ingest.deletion.binding import bind_journal
 from personalcontext.ingest.deletion.guarded_batch import submit_journal_guarded_batch
 from personalcontext.ingest.deletion.reconcile import reconcile_ledger
 from personalcontext.ingest.deletion.store import append_identity, initialize_store
@@ -48,6 +49,8 @@ class DeletionGuardRaceTests(unittest.IsolatedAsyncioTestCase):
             root.mkdir()
             protect_fixture(parent, root)
             initialize_store(root)
+            self.assertTrue(await self.writer.submit(partial(bind_journal, root=root, token=self.owner.token,
+                                                             csrf=self.owner.csrf, now=1015)))
             with patch("personalcontext.ingest.visit.batch._record", side_effect=wait_before_record):
                 task = asyncio.create_task(submit_journal_guarded_batch(
                     self.writer, self.latch, device.token, device.device_id, json.dumps([event]).encode(), context,

@@ -9,10 +9,12 @@ import uuid
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 import test_web_visit_guards as fixture
 from test_web_visit_ledger import synthetic_event
 
+from personalcontext.ingest.deletion.binding import bind_journal
 from personalcontext.ingest.deletion.guarded_batch import submit_journal_guarded_batch
 from personalcontext.ingest.deletion.reconcile import reconcile_ledger
 from personalcontext.ingest.deletion.store import append_identity, initialize_store
@@ -42,6 +44,8 @@ class DeletionGuardedBatchTests(unittest.IsolatedAsyncioTestCase):
             root.mkdir()
             protect_fixture(parent, root)
             initialize_store(root)
+            self.assertTrue(await self.writer.submit(partial(bind_journal, root=root, token=self.owner.token,
+                                                             csrf=self.owner.csrf, now=1015)))
             self.assertEqual(await self.send(root, [event]), ["accepted"])
             append_identity(root, event["event_id"], event["source_id"], event["source_event_key"])
             other_id = {**event, "event_id": str(uuid.uuid4())}
@@ -60,3 +64,32 @@ class DeletionGuardedBatchTests(unittest.IsolatedAsyncioTestCase):
             await self.send(Path(directory) / "missing", [event])
         self.assertTrue(self.latch.is_paused())
         self.assertEqual(await self.counts(), (0, 0))
+
+    async def test_unbound_and_foreign_journals_fail_closed(self):
+        from test_tls_file_acl import protect_fixture
+
+        await self.prepare()
+        event = synthetic_event(self.devices[0].device_id, self.source)
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            parent, root, other = Path(directory), Path(directory) / "journal", Path(directory) / "other"
+            root.mkdir()
+            other.mkdir()
+            protect_fixture(parent, root, other)
+            initialize_store(root)
+            initialize_store(other)
+            with patch("personalcontext.ingest.deletion.store.replace_anchor", side_effect=OSError("synthetic")), \
+                    self.assertRaises(ValueError):
+                append_identity(other, str(uuid.uuid4()), str(uuid.uuid4()), "synthetic-key")
+            foreign_anchor = (other / "checkpoint.dpapi").read_bytes()
+            with self.assertRaises(RuntimeError):
+                await self.send(root, [event])
+            self.assertTrue(self.latch.is_paused())
+            self.assertTrue(self.latch.drain())
+            self.assertTrue(self.latch.resume_if_unchanged(self.latch.generation()))
+            self.assertTrue(await self.writer.submit(partial(bind_journal, root=root, token=self.owner.token,
+                                                             csrf=self.owner.csrf, now=1015)))
+            with self.assertRaises(RuntimeError):
+                await self.send(other, [event])
+            self.assertEqual((other / "checkpoint.dpapi").read_bytes(), foreign_anchor)
+            self.assertTrue(self.latch.is_paused())
+            self.assertEqual(await self.counts(), (0, 0))
