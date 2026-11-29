@@ -7,6 +7,8 @@
   {"case": "encoded sensitive path", "url": "https://example.org/%256cogin", "expected": null},
   {"case": "underscored sign in", "url": "https://example.org/sign_in", "expected": null},
   {"case": "encoded log in", "url": "https://example.org/log%252Din", "expected": null},
+  {"case": "browser numeric loopback", "url": "http://0x7f.1/article", "domain": "0x7f.1", "expected": null},
+  {"case": "browser numeric last label", "url": "http://example.0x1/article", "domain": "example.0x1", "expected": null},
   {"case": "oauth2 endpoint", "url": "https://example.org/oauth2", "expected": null},
   {"case": "multifactor endpoint", "url": "https://example.org/multi_factor", "expected": null},
   {"case": "unrelated signature article", "url": "https://example.org/articles/signature", "expected": "https://example.org/articles/signature"},
