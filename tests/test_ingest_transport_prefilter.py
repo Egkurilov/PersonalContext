@@ -1,11 +1,14 @@
 """Unapproved synthetic events must not be passed to the trusted classifier."""
 
 import json
+import sqlite3
 import sys
 import unittest
 import uuid
+from contextlib import closing
 
 import test_ingest_transport_race as fixture
+from test_sanitizer_auth_paths import AUTH_PATHS
 
 from personalcontext.ingest.deletion.store import append_identity
 from personalcontext.privacy.sanitizer.rules import SanitizerContext
@@ -65,3 +68,19 @@ class IngestTransportPrefilterTests(unittest.TestCase):
         response = self.post(device, variants)
         self.assertEqual(response.json()["results"], ["rejected"] * 3)
         self.assertEqual(observed, [])
+
+    def test_auth_paths_never_reach_classifier_or_ledger(self):
+        device, _source, event = self.prepare_event()
+        observed = []
+        context = SanitizerContext(allowed_domains=frozenset({"example.org"}), private=False, sensitivity="ordinary")
+        self.client.app.state.ingest_classifier = lambda *_args: observed.append(True) or context
+        events = [event | {"event_id": str(uuid.uuid4()), "source_event_key": f"synthetic-auth-{index}",
+                  "payload": event["payload"] | {"url": "https://example.org" + path}}
+                  for index, path in enumerate(AUTH_PATHS)]
+        response = self.post(device, events)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["results"], ["rejected"] * len(events))
+        self.assertEqual(observed, [])
+        with closing(sqlite3.connect(self.client.app.state.scheduler.writer.path)) as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
