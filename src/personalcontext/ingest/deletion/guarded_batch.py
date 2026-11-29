@@ -16,5 +16,9 @@ async def submit_journal_guarded_batch(writer: Writer, latch: CaptureLatch, toke
                                        raw: object, context: SanitizerContext, *, root: Path,
                                        origin: object = None, clock: Callable[[], datetime] | None = None) -> list[VisitResult]:
     gate = DeletionGate(root, latch)
-    return await submit_visit_batch(writer, latch, token, device_id, raw, context, origin=origin, clock=clock,
-                                    _deletion_gate=gate)
+    try:
+        return await submit_visit_batch(writer, latch, token, device_id, raw, context, origin=origin, clock=clock,
+                                        _deletion_gate=gate)
+    except BaseException:
+        token = device_id = raw = origin = None
+        raise
