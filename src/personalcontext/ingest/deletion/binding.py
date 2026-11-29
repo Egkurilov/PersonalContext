@@ -15,6 +15,16 @@ _BINDING = "deletion:journal_generation"
 _GENERATION = re.compile(r"[0-9a-f]{32}\Z")
 
 
+def empty_profile(connection: sqlite3.Connection) -> bool:
+    """Check provisioning and binding conditions within a writer transaction."""
+    return (connection.in_transaction
+            and connection.execute("SELECT version_num FROM alembic_version").fetchall() == [("0018",)]
+            and supported_tables(connection)
+            and connection.execute("SELECT 1 FROM events LIMIT 1").fetchone() is None
+            and connection.execute("SELECT 1 FROM jobs LIMIT 1").fetchone() is None
+            and connection.execute("SELECT 1 FROM app_metadata WHERE key=?", (_BINDING,)).fetchone() is None)
+
+
 def bind_journal(connection: sqlite3.Connection, *, root: Path, token: object, csrf: object, now: int) -> bool:
     """Bind only an empty current ledger and an empty newly provisioned journal."""
     if connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
@@ -25,12 +35,7 @@ def bind_journal(connection: sqlite3.Connection, *, root: Path, token: object, c
             return False
         connection.execute("BEGIN IMMEDIATE")
         try:
-            if (not authorize_mutation(connection, token, csrf, now)
-                    or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
-                    or not supported_tables(connection)
-                    or connection.execute("SELECT 1 FROM events LIMIT 1").fetchone() is not None
-                    or connection.execute("SELECT 1 FROM jobs LIMIT 1").fetchone() is not None
-                    or connection.execute("SELECT 1 FROM app_metadata WHERE key=?", (_BINDING,)).fetchone() is not None):
+            if not authorize_mutation(connection, token, csrf, now) or not empty_profile(connection):
                 connection.rollback()
                 return False
             connection.execute("INSERT INTO app_metadata(key,value) VALUES (?,?)", (_BINDING, checkpoint.generation.hex()))
