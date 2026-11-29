@@ -18,3 +18,11 @@
 - [x] Run the full unit/contract suite, lint and types. Document that no production classifier or collector is installed, so real ingestion remains disabled.
 
 Additional synthetic checks cover mixed-batch prefiltering, marked identities, pause/resume races, consent expiry, and process death after commit before the HTTP response. The classifier and collection remain unavailable in the shipped app.
+
+### Task 2: Synthetic loopback socket acceptance
+
+**Files:** `tests/test_ingest_loopback_socket.py`.
+
+- [x] Start the application on an ephemeral loopback socket with an isolated synthetic database and an explicitly injected test-only classifier; keep the normal fixed Host/Origin policy.
+- [x] Over the actual socket, verify denial before consent, device binding, sanitization before persistence, duplicate acknowledgement, revocation and durable event/job counts.
+- [x] Run the targeted test, lint and types; record that this is local synthetic traffic, not a real collector, LAN peer, or full acceptance.
