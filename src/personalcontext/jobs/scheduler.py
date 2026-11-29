@@ -4,6 +4,7 @@ from functools import partial
 from pathlib import Path
 
 from personalcontext.jobs import repository
+from personalcontext.jobs.maintenance import PeriodicMaintenance
 from personalcontext.jobs.writer import Writer
 
 
@@ -22,6 +23,7 @@ class Scheduler:
         self.task: asyncio.Task[None] | None = None
         self._active: asyncio.Future[bool] | None = None
         self._quiescing = False
+        self.maintenance: PeriodicMaintenance | None = None
 
     async def start(self) -> None:
         if self.task is not None or self.stopping.is_set():
@@ -43,6 +45,8 @@ class Scheduler:
 
     async def _run_jobs(self) -> None:
         while not self.stopping.is_set():
+            if self.maintenance is not None:
+                await self.maintenance.tick()
             kinds = tuple(self.handlers) + tuple(self.leased_handlers)
             job = await self.writer.submit(partial(repository.claim, kinds=kinds, lease_seconds=60))
             if job is None:

@@ -15,7 +15,9 @@ from personalcontext.auth.owner_login import OwnerLogin
 from personalcontext.auth.password_executor import PasswordExecutor
 from personalcontext.contracts.health import HealthResponse, ReadinessResponse
 from personalcontext.demo.seed import DemoResponse, seed_demo
+from personalcontext.ingest.deletion.automatic import run_automatic_expiry
 from personalcontext.ingest.deletion.binding import reconcile_bound
+from personalcontext.jobs.maintenance import PeriodicMaintenance
 from personalcontext.jobs.scheduler import Scheduler
 from personalcontext.network.listener.fail_closed import failure_callback
 from personalcontext.network.listener.manager import PrivateListener
@@ -36,6 +38,8 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
             app.state.demo_response = seed_demo(database_path)
         fail_closed = failure_callback(app, app.state.capture_latch)
         scheduler = Scheduler(database_path, {}, on_storage_failure=fail_closed)
+        scheduler.maintenance = PeriodicMaintenance(partial(run_automatic_expiry, scheduler.writer,
+            root=deletion_root or database_path.parent / "deletion", latch=app.state.capture_latch), interval=60)
         executor = PasswordExecutor()
         audit_housekeeping = AuditHousekeeping(scheduler.writer, on_failure=fail_closed)
         try:

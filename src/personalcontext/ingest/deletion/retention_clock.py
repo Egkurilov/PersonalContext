@@ -26,7 +26,7 @@ def _read(connection: sqlite3.Connection, key: str) -> int | None:
     return int(value)
 
 
-def observe_retention_time(connection: sqlite3.Connection, now: int) -> None:
+def observe_retention_time(connection: sqlite3.Connection, now: int) -> int:
     """Commit the observation before markers are written or rows removed."""
     if connection.in_transaction or type(now) is not int or not 0 <= now <= _MAX:
         raise ValueError("Retention clock unavailable")
@@ -61,6 +61,7 @@ def observe_retention_time(connection: sqlite3.Connection, now: int) -> None:
         connection.execute("INSERT INTO app_metadata(key,value) VALUES (?,?) "
                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (_MONO_LAST, str(monotonic)))
         connection.commit()
+        return monotonic
     except BaseException:
         connection.rollback()
         raise
