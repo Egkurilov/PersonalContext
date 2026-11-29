@@ -9,14 +9,18 @@ from personalcontext.jobs.writer import Writer
 
 class Scheduler:
     def __init__(self, path: Path, handlers: dict[str, Callable[[str], Awaitable[None]]], poll_interval: float = 1.0,
-                 *, on_storage_failure: Callable[[], None] | None = None) -> None:
+                 *, on_storage_failure: Callable[[], None] | None = None,
+                 leased_handlers: dict[str, Callable[[str, str], Awaitable[bool]]] | None = None) -> None:
+        if handlers.keys() & (leased_handlers or {}).keys():
+            raise ValueError("Duplicate job handler")
         self.writer = Writer(path, on_storage_failure=on_storage_failure)
         self.on_storage_failure = on_storage_failure
         self.handlers = dict(handlers)
+        self.leased_handlers = dict(leased_handlers or {})
         self.poll_interval = poll_interval
         self.stopping = asyncio.Event()
         self.task: asyncio.Task[None] | None = None
-        self._active: asyncio.Future[None] | None = None
+        self._active: asyncio.Future[bool] | None = None
         self._quiescing = False
 
     async def start(self) -> None:
@@ -39,7 +43,8 @@ class Scheduler:
 
     async def _run_jobs(self) -> None:
         while not self.stopping.is_set():
-            job = await self.writer.submit(partial(repository.claim, kinds=tuple(self.handlers), lease_seconds=60))
+            kinds = tuple(self.handlers) + tuple(self.leased_handlers)
+            job = await self.writer.submit(partial(repository.claim, kinds=kinds, lease_seconds=60))
             if job is None:
                 try:
                     await asyncio.wait_for(self.stopping.wait(), timeout=self.poll_interval)
@@ -52,9 +57,8 @@ class Scheduler:
                 continue
             succeeded = False
             try:
-                self._active = asyncio.ensure_future(self.handlers[kind](key))
-                await asyncio.wait_for(self._active, timeout=30)
-                succeeded = True
+                self._active = asyncio.ensure_future(self._dispatch(kind, key, token))
+                succeeded = await asyncio.wait_for(self._active, timeout=30)
             except asyncio.CancelledError:
                 if not self._quiescing:
                     raise
@@ -67,6 +71,12 @@ class Scheduler:
             finally:
                 self._active = None
             await self.writer.submit(partial(repository.finish, key=key, token=token, attempts=attempts, succeeded=succeeded))
+
+    async def _dispatch(self, kind: str, key: str, token: str) -> bool:
+        if kind in self.leased_handlers:
+            return await self.leased_handlers[kind](key, token) is True
+        await self.handlers[kind](key)
+        return True
 
     async def quiesce(self, *, timeout: float = 5) -> bool:
         """Stop claims and wait for the active coroutine; leave the writer open."""

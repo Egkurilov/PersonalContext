@@ -44,12 +44,13 @@ def claim(connection: sqlite3.Connection, kinds: tuple[str, ...], lease_seconds:
 
 def finish(connection: sqlite3.Connection, key: str, token: str, attempts: int, succeeded: bool) -> None:
     connection.execute("BEGIN IMMEDIATE")
+    now = time.time()
     status = "done" if succeeded else "failed" if attempts >= 5 else "pending"
-    retry_at = 0 if succeeded else time.time() + min(1800, 2 ** attempts)
+    retry_at = 0 if succeeded else now + min(1800, 2 ** attempts)
     connection.execute(
         "UPDATE jobs SET status=?,retry_at=?,lease_until=NULL,lease_token=NULL "
-        "WHERE idempotency_key=? AND status='running' AND lease_token=?",
-        (status, retry_at, key, token),
+        "WHERE idempotency_key=? AND status='running' AND lease_token=? AND attempts=? AND lease_until>?",
+        (status, retry_at, key, token, attempts, now),
     )
 
 
