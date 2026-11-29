@@ -5,6 +5,7 @@ from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.reconcile import _reconcile_locked
+from personalcontext.ingest.deletion.retention_clock import observe_retention_time
 from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _append_locked, _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
@@ -25,6 +26,7 @@ def _expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureL
     if (connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,)
             or type(now) is not int or not 0 <= now <= 2**53 - 1):
         raise ValueError("Retention unavailable")
+    observe_retention_time(connection, now)
     if connection.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<0 OR expires_at<=? "
                           "LIMIT 1", (now,)).fetchone() is None:
         return 0
