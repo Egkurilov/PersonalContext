@@ -29,6 +29,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
                deletion_root: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.deletion_fresh_profile = not database_path.exists()
         initialize_database(database_path)
         app.state.capture_latch = CaptureLatch()
         if demo:
@@ -67,6 +68,8 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.private_tls_dir = database_path.parent / "tls"
+    app.state.deletion_root = deletion_root or database_path.parent / "deletion"
+    app.state.deletion_provision_lock = asyncio.Lock()
     register_routes(app)
     app.add_middleware(RejectWebSockets)
 
