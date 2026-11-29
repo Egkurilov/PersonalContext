@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+import time
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
@@ -37,5 +38,9 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
             raise ValueError("Invalid references")
         root = Path(os.environ["LOCALAPPDATA"]) / "PersonalContext" / "data" / "deletion"
         reconcile_ledger(snapshot, root=root, expected_generation=row[0])
+        now = int(time.time())
+        if now < 0 or snapshot.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<=? LIMIT 1",
+                                       (now,)).fetchone():
+            raise ValueError("Expired events need retention reconciliation")
     except (KeyError, ValueError, OSError, sqlite3.Error):
         raise sqlite3.DatabaseError("Event restore requires deletion reconciliation") from None

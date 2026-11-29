@@ -47,7 +47,7 @@ class RestoreJournalTests(unittest.TestCase):
                                "observed_at,timezone,granularity,quality,policy_version,consent_scope,payload_json,"
                                "provenance_json,received_at,expires_at,job_key) VALUES (?,?,?,?,?,'web_visit',"
                                "'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','UTC','point','measured',1,"
-                               "'metadata','{}','{}',1,2,?)", (event, device, source, source_key, b'a' * 32, job))
+                               "'metadata','{}','{}',1,4102444800,?)", (event, device, source, source_key, b'a' * 32, job))
                 db.commit()
                 backup = backup_database(db, path)
             append_identity(journal, marked, source, "synthetic-first")
