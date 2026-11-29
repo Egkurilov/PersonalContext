@@ -18,6 +18,15 @@ public networks, malformed/ambiguous addresses, unlisted peers, HTTP, foreign
 Host/Origin and forwarding headers are rejected. These checks are unit tested;
 they do not establish TLS or change firewall rules.
 
+The Windows firewall snapshot first reads a port filter for every enabled
+inbound allow rule and requires a unique mapping. It then excludes only UDP,
+ICMP or explicitly disjoint numeric local ports before querying the other
+filters; unknown protocols and port selectors remain in the conservative
+evaluation. Synthetic PowerShell tests compare this selection against the
+Python port evaluator and verify missing or duplicate mappings fail closed.
+The assessment still times out and refuses startup if the policy is too slow
+or cannot be read, and periodic monitoring remains necessary.
+
 An internal ASGI transport wrapper can attach the server-selected private
 boundary to the shared application; request headers cannot select it. Under
 that boundary owner mutations require the matching HTTPS Origin and owner

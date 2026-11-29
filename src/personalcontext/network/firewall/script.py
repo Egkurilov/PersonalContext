@@ -1,9 +1,13 @@
 """Fixed, read-only PowerShell query for the active Windows firewall."""
 
+from personalcontext.network.firewall.port_prefilter import PREFILTER
+
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $pcAddress = $env:PC_FIREWALL_ADDRESS
+$pcTargetPort = 0
+if (-not [int]::TryParse($env:PC_FIREWALL_PORT,[ref]$pcTargetPort) -or $pcTargetPort -lt 1 -or $pcTargetPort -gt 65535) { throw 'invalid port' }
 $pcIp = @(Get-NetIPAddress -IPAddress $pcAddress | Where-Object { $_.AddressState -eq 'Preferred' })
 if ($pcIp.Count -ne 1) { throw 'interface unavailable' }
 $pcAdapter = @(Get-NetAdapter -InterfaceIndex $pcIp[0].InterfaceIndex)
@@ -28,7 +32,10 @@ function New-PcIndex($pcFilters) {
     }
     return ,$pcIndex
 }
+""" + PREFILTER + r"""
 $pcPorts = New-PcIndex @($pcRules | Get-NetFirewallPortFilter)
+foreach ($pcRule in $pcRules) { if (-not $pcPorts.ContainsKey($pcRule.InstanceID)) { throw 'missing filter' } }
+$pcRules = @($pcRules | Where-Object { Test-PcPossiblePort $pcPorts[$_.InstanceID] $pcTargetPort })
 $pcAddrs = New-PcIndex @($pcRules | Get-NetFirewallAddressFilter)
 $pcApps = New-PcIndex @($pcRules | Get-NetFirewallApplicationFilter)
 $pcServices = New-PcIndex @($pcRules | Get-NetFirewallServiceFilter)
