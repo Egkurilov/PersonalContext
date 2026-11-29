@@ -6,10 +6,10 @@ import time
 from urllib.error import URLError
 
 
-def restart_and_check(process, executable, env, opener, origin):
+def restart_and_check(process, executable, env, opener, origin, output=subprocess.DEVNULL):
     process.terminate()
     process.wait(timeout=10)
-    restarted = subprocess.Popen([str(executable)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    restarted = subprocess.Popen([str(executable)], env=env, stdout=output, stderr=output)
     try:
         deadline = time.monotonic() + 30
         while True:
