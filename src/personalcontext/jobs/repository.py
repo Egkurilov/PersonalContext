@@ -51,3 +51,13 @@ def finish(connection: sqlite3.Connection, key: str, token: str, attempts: int, 
         "WHERE idempotency_key=? AND status='running' AND lease_token=?",
         (status, retry_at, key, token),
     )
+
+
+def release(connection: sqlite3.Connection, key: str, token: str, attempts: int) -> None:
+    """Return only the cancelled lease without consuming a retry."""
+    connection.execute("BEGIN IMMEDIATE")
+    connection.execute(
+        "UPDATE jobs SET status='pending',attempts=attempts-1,retry_at=0,lease_until=NULL,lease_token=NULL "
+        "WHERE idempotency_key=? AND status='running' AND lease_token=? AND attempts=? AND attempts>0",
+        (key, token, attempts),
+    )

@@ -16,8 +16,12 @@ class Scheduler:
         self.poll_interval = poll_interval
         self.stopping = asyncio.Event()
         self.task: asyncio.Task[None] | None = None
+        self._active: asyncio.Future[None] | None = None
+        self._quiescing = False
 
     async def start(self) -> None:
+        if self.task is not None or self.stopping.is_set():
+            raise RuntimeError("Scheduler cannot be restarted")
         await self.writer.start()
         self.task = asyncio.create_task(self._run(), name="job-scheduler")
 
@@ -43,13 +47,43 @@ class Scheduler:
                     pass
                 continue
             key, kind, attempts, token = job
+            if self._quiescing and self.stopping.is_set():
+                await self.writer.submit(partial(repository.release, key=key, token=token, attempts=attempts))
+                continue
             succeeded = False
             try:
-                await asyncio.wait_for(self.handlers[kind](key), timeout=30)
+                self._active = asyncio.ensure_future(self.handlers[kind](key))
+                await asyncio.wait_for(self._active, timeout=30)
                 succeeded = True
+            except asyncio.CancelledError:
+                if not self._quiescing:
+                    raise
+                await self.writer.submit(partial(repository.release, key=key, token=token, attempts=attempts))
+                if not self.stopping.is_set():
+                    raise
+                continue
             except Exception:  # noqa: BLE001 - persist failure without logging job content
                 succeeded = False
+            finally:
+                self._active = None
             await self.writer.submit(partial(repository.finish, key=key, token=token, attempts=attempts, succeeded=succeeded))
+
+    async def quiesce(self, *, timeout: float = 5) -> bool:
+        """Stop claims and wait for the active coroutine; leave the writer open."""
+        if type(timeout) not in (int, float) or not 0 < timeout <= 30:
+            raise ValueError("Invalid quiescence timeout")
+        if not self._quiescing:
+            self._quiescing = True
+            self.stopping.set()
+            if self._active is not None:
+                self._active.cancel()
+        if self.task is None:
+            return True
+        done, _ = await asyncio.wait({self.task}, timeout=timeout)
+        if not done:
+            return False
+        self.task.result()
+        return True
 
     async def stop(self) -> None:
         self.stopping.set()
