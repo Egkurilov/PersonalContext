@@ -1,3 +1,4 @@
+import os
 import secrets
 import sqlite3
 import sys
@@ -22,7 +23,10 @@ from personalcontext.storage.restore import restore_backup
 @unittest.skipUnless(sys.platform == "win32", "DPAPI backup requires Windows")
 class PolicyMigrationTests(unittest.TestCase):
     def test_upgrade_is_paused_and_backup_restores_previous_device(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            protect_fixture(Path(directory))
             path = Path(directory) / "context.db"
             initialize_database(path)
             config = Config()
