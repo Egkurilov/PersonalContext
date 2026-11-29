@@ -45,3 +45,17 @@ class RestorePublishFailureTests(unittest.TestCase):
                 self.assertGreater(writer.call_count, 1)
             self.assertEqual(target.read_bytes(), content)
             self.assertEqual({p.name for p in parent.iterdir()}, {"restored.db"})
+
+    def test_partial_writes_are_retried_without_losing_bytes(self):
+        import win32file
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            parent = Path(directory)
+            protect_fixture(parent)
+            target, content = parent / "restored.db", b"synthetic-partial-write"
+            original = win32file.WriteFile
+            with patch("win32file.WriteFile", side_effect=lambda handle, chunk: original(handle, chunk[:3])) as writer:
+                publish_snapshot(target, content)
+                self.assertGreater(writer.call_count, 1)
+            self.assertEqual(target.read_bytes(), content)
