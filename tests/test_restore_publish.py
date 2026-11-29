@@ -82,7 +82,7 @@ class RestorePublishTests(unittest.TestCase):
             result = subprocess.run([sys.executable, "-c", script, str(target)], capture_output=True, timeout=15, check=False)
             self.assertEqual(result.returncode, 42, result.stderr.decode(errors="replace"))
             self.assertFalse(target.exists())
-            self.assertEqual(len(list(parent.glob(".restore-*.tmp"))), 1)
+            self.assertEqual(list(parent.glob(".restore-*.tmp")), [])
 
     def test_process_killed_before_fsync_leaves_no_final_file(self):
         from test_tls_file_acl import protect_fixture
@@ -93,12 +93,12 @@ class RestorePublishTests(unittest.TestCase):
             target = parent / "restored.db"
             script = ("import os,sys; from pathlib import Path; "
                       "import personalcontext.storage.restore_publish as p; "
-                      "p.os.fsync=lambda *a,**k: os._exit(44); "
+                      "import win32file; win32file.FlushFileBuffers=lambda *a,**k: os._exit(44); "
                       "p.publish_snapshot(Path(sys.argv[1]), b'synthetic-snapshot')")
             result = subprocess.run([sys.executable, "-c", script, str(target)], capture_output=True, timeout=15, check=False)
             self.assertEqual(result.returncode, 44, result.stderr.decode(errors="replace"))
             self.assertFalse(target.exists())
-            self.assertEqual(len(list(parent.glob(".restore-*.tmp"))), 1)
+            self.assertEqual(list(parent.glob(".restore-*.tmp")), [])
 
     def test_process_killed_after_publish_keeps_complete_file(self):
         from test_tls_file_acl import protect_fixture
@@ -117,4 +117,4 @@ class RestorePublishTests(unittest.TestCase):
             self.assertEqual(result.returncode, 43, result.stderr.decode(errors="replace"))
             with locked_tls_material(parent, target, target):
                 self.assertEqual(target.read_bytes(), b"synthetic-snapshot")
-            self.assertEqual(len(list(parent.glob(".restore-*.tmp"))), 1)
+            self.assertEqual(list(parent.glob(".restore-*.tmp")), [])
