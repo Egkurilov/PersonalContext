@@ -29,7 +29,7 @@ class RetentionClockTests(unittest.TestCase):
             with closing(sqlite3.connect(path)) as connection:
                 with self.assertRaises(ValueError):
                     observe_retention_time(connection, 2000)
-                self.assertEqual(connection.execute("SELECT value FROM app_metadata").fetchone(), ("2001",))
+                self.assertEqual(connection.execute("SELECT value FROM app_metadata WHERE key='retention.clock.v1'").fetchone(), ("2001",))
                 self.assertFalse(connection.in_transaction)
 
     def test_malformed_watermark_and_non_integer_clock_fail(self):
@@ -41,7 +41,7 @@ class RetentionClockTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observe_retention_time(connection, now)
                 self.assertFalse(connection.in_transaction)
-            self.assertEqual(connection.execute("SELECT value FROM app_metadata").fetchone(), ("01",))
+            self.assertEqual(connection.execute("SELECT value FROM app_metadata WHERE key='retention.clock.v1'").fetchone(), ("01",))
 
     def test_failed_update_rolls_back_without_advancing_watermark(self):
         with closing(sqlite3.connect(":memory:")) as connection:
@@ -53,7 +53,7 @@ class RetentionClockTests(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 observe_retention_time(connection, 21)
             self.assertFalse(connection.in_transaction)
-            self.assertEqual(connection.execute("SELECT value FROM app_metadata").fetchone(), ("20",))
+            self.assertEqual(connection.execute("SELECT value FROM app_metadata WHERE key='retention.clock.v1'").fetchone(), ("20",))
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows journal protection is required")
