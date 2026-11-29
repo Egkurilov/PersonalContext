@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 import test_ingest_transport_enabled as fixture
 import uvicorn
+from support_ingest_socket_policy import check_denial_and_expiry
 from test_sources_http import CANDIDATE, ORIGIN
 from test_web_visit_ledger import synthetic_event
 
@@ -44,7 +45,8 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             closed = True
             app = create_app(path, deletion_root=root)
             context = SanitizerContext(allowed_domains=frozenset({"example.org"}), private=False, sensitivity="ordinary")
-            app.state.ingest_classifier = lambda *_args: context
+            classified = []
+            app.state.ingest_classifier = lambda *_args: classified.append(True) or context
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.bind(("127.0.0.1", 0))
             sock.listen(128)
@@ -56,7 +58,7 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             while not server.started and thread.is_alive() and time.monotonic() < deadline:
                 time.sleep(0.02)
             self.assertTrue(server.started, "Synthetic loopback server did not start")
-            self.exercise_socket(port, path, first, other, source)
+            self.exercise_socket(port, path, first, other, source, app, classified)
         finally:
             if server is not None:
                 server.should_exit = True
@@ -71,7 +73,7 @@ class IngestLoopbackSocketTests(unittest.TestCase):
                 sample.journal_directory.cleanup()
         self.assertFalse(thread.is_alive(), "Synthetic loopback server did not stop")
 
-    def exercise_socket(self, port, path, first, other, source):
+    def exercise_socket(self, port, path, first, other, source, app, classified):
         stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         event = synthetic_event(first["device_id"], source)
         event.update(started_at=stamp, observed_at=stamp)
@@ -100,6 +102,7 @@ class IngestLoopbackSocketTests(unittest.TestCase):
                 response = client.post("/api/v1/ingest/batch", json=[event], headers=device)
                 self.assertEqual(response.json()["results"], [expected])
                 self.assertNotIn("synthetic-pass", response.text)
+            check_denial_and_expiry(self, app, client, owner, source, device, event, classified)
             self.assertEqual(client.post(f"/api/v1/devices/{first['device_id']}/revoke", headers=owner).status_code, 204)
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).status_code, 401)
         with closing(sqlite3.connect(path)) as connection:

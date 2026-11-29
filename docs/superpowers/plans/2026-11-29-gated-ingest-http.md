@@ -26,3 +26,11 @@ Additional synthetic checks cover mixed-batch prefiltering, marked identities, p
 - [x] Start the application on an ephemeral loopback socket with an isolated synthetic database and an explicitly injected test-only classifier; keep the normal fixed Host/Origin policy.
 - [x] Over the actual socket, verify denial before consent, device binding, sanitization before persistence, duplicate acknowledgement, revocation and durable event/job counts.
 - [x] Run the targeted test, lint and types; record that this is local synthetic traffic, not a real collector, LAN peer, or full acceptance.
+
+### Task 3: Consent denial over the socket
+
+**Files:** `tests/test_ingest_loopback_socket.py`, `tests/support_ingest_socket_policy.py`.
+
+- [x] On the same synthetic socket scenario, update owner policy so the source is both allowed and denied and confirm a fresh event is rejected without persistence.
+- [x] Age the synthetic policy through the app's writer and confirm expiry returns a denial, pauses capture, and leaves the original event and job counts unchanged.
+- [x] Run the socket and transport tests, Ruff and MyPy. Report the injected classifier and synthetic clock manipulation as test-only.
