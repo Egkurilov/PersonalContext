@@ -16,7 +16,15 @@ from personalcontext.privacy.url_normalize import normalize_url
 
 _BAD_PERCENT = re.compile(r"%(?![0-9a-fA-F]{2})")
 _PERCENT = re.compile(r"%[0-9a-fA-F]{2}")
-_SENSITIVE = re.compile(r"(?i)(?:^|[/_.-])(?:auth|oauth|authorize|login|logout|signin|sign-in|account|profile|credential|credentials|password|passcode|key|apikey|api-key|api_key|token|tokens|secret|session|reset|billing|payment|payments|bank|finance|medical|patient|private|work|messages|chat|вход|авторизация|кабинет|аккаунт|профиль|пароль|ключ|токен|банк|платеж|платёж|платежи|платёжи|финансы|здоровье|медицина|пациент|работа|сообщения|переписка)(?:$|[/_.-])")
+_SENSITIVE = re.compile(
+    r"(?i)(?:^|[/_.-])(?:auth(?:enticate|entication|orization)?|oauth2?|authorize|"
+    r"log[-_]?(?:in|out)|sign[-_]?(?:in|out|up)|register|registration|sso|oidc|openid|mfa|2fa|"
+    r"two[-_]?factor|multi[-_]?factor|webauthn|passkeys?|"
+    r"account|profile|credential|credentials|password|passcode|key|apikey|api-key|api_key|token|tokens|"
+    r"secret|session|reset|billing|payment|payments|bank|finance|medical|patient|private|work|messages|chat|"
+    r"вход|авторизация|кабинет|аккаунт|профиль|пароль|ключ|токен|банк|платеж|платёж|платежи|платёжи|"
+    r"финансы|здоровье|медицина|пациент|работа|сообщения|переписка)(?:$|[/_.-])"
+)
 
 
 @dataclass(frozen=True)
