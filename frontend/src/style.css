@@ -15,3 +15,7 @@ button:disabled { opacity: .6; cursor: wait; }
 :focus-visible { outline: 3px solid #ffd586; outline-offset: 3px; }
 .network-form { margin: 1rem 0; }
 .network-actions { display: flex; flex-wrap: wrap; gap: .7rem; }
+select { max-width: 100%; font: inherit; color: #e9eef5; background: #1d2a34; padding: .6rem; }
+.source-scopes { margin: .8rem 0; border: 1px solid #607587; }
+.source-scopes label { display: flex; align-items: center; gap: .5rem; margin: .5rem 0; }
+.source-scopes input { flex: 0 0 auto; width: auto; }

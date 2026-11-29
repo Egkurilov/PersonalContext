@@ -31,7 +31,7 @@ function App() {
       <p className="brand">PersonalContext</p>
       {demo && <p className="demo-label">DEMO · Синтетические данные</p>}
       <h1>Ваш контекст начинается здесь</h1>
-      <p>Источники пока не подключены. Сбор активности выключен.</p>
+      <p>Сбор активности выключен.</p>
       <OwnerAccess />
       {demo && (
         <section>
