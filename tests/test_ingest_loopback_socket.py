@@ -8,7 +8,7 @@ import threading
 import time
 import unittest
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -89,6 +89,11 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             policy = {"version": 2, "paused": False, "ttl": 600, "allowed": [source], "denied": [],
                       "grants": [{"source": source, "scope": "metadata"}]}
             self.assertEqual(client.patch("/api/v1/privacy/policy", json=policy, headers=owner).status_code, 200)
+            stale = (datetime.now(UTC) - timedelta(seconds=2)).isoformat().replace("+00:00", "Z")
+            event.update(started_at=stale, observed_at=stale)
+            self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).json()["results"], ["rejected"])
+            stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            event.update(started_at=stamp, observed_at=stamp)
             forged = device | {"X-Device-Id": other["device_id"]}
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=forged).status_code, 401)
             for expected in ("accepted", "duplicate"):
