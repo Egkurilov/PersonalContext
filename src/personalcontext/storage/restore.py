@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from personalcontext.storage.restore_journal import reconcile_snapshot
 from personalcontext.storage.restore_security import reset_restored_access
 
 
@@ -18,9 +19,7 @@ def restore_backup(backup: Path, destination: Path) -> None:
         if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise sqlite3.DatabaseError("Backup integrity check failed")
         reset_restored_access(snapshot)
-        has_events = snapshot.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'").fetchone()
-        if has_events and snapshot.execute("SELECT 1 FROM events LIMIT 1").fetchone():
-            raise sqlite3.DatabaseError("Event restore requires deletion reconciliation")
+        reconcile_snapshot(snapshot)
         snapshot.commit()
         if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise sqlite3.DatabaseError("Restored snapshot integrity check failed")

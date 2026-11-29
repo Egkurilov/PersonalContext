@@ -46,16 +46,16 @@ class RestoreEventPrivacyTests(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertEqual(hashlib.sha256(backup.read_bytes()).digest(), original)
 
-    def test_empty_event_ledger_still_restores(self):
+    def test_empty_unbound_ledger_cannot_restore(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "context.db"
             initialize_database(source)
             with closing(sqlite3.connect(source)) as connection:
                 backup = backup_database(connection, source)
             destination = Path(directory) / "restored.db"
-            restore_backup(backup, destination)
-            with closing(sqlite3.connect(destination)) as connection:
-                self.assertEqual(connection.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "deletion reconciliation"):
+                restore_backup(backup, destination)
+            self.assertFalse(destination.exists())
 
     def test_older_schema_without_event_ledger_still_restores(self):
         with tempfile.TemporaryDirectory() as directory:
