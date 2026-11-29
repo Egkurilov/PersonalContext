@@ -10,6 +10,7 @@ from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.browser.ledger.record import VisitResult
 from personalcontext.ingest.browser.ledger.record import _record_browser as _record
+from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.ingest.ledger.expiry import matches_live
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.visit.parse import InvalidBatch
@@ -26,7 +27,8 @@ from personalcontext.privacy.sanitizer.rules import SanitizerContext, valid_cont
 
 async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object, device_id: object, raw: object,
                              context: SanitizerContext, *, origin: object = None,
-                             clock: Callable[[], datetime] | None = None) -> list[VisitResult]:
+                             clock: Callable[[], datetime] | None = None,
+                             _deletion_gate: DeletionGate | None = None) -> list[VisitResult]:
     """Commit the batch atomically; no result is returned before durable commit."""
     try:
         values = _parse(raw)
@@ -66,6 +68,9 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
             if event is None:
                 results.append("rejected")
                 continue
+            if _deletion_gate is not None and _deletion_gate.blocks(event):
+                results.append("rejected")
+                continue
             request = CaptureRequest(event.source_id, event.consent_scope, event.policy_version,
                                      context.private, context.sensitivity)
             current = current_request(connection, request)
@@ -83,5 +88,6 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
     result = await submit_capture(writer, latch, execute,
                                   lambda c: all(allowed(c, item) for item in dict.fromkeys(authorized))
                                   and all(matches_live(c, item, now) for item in checked)
-                                  and all(allowed(c, item) for item in dict.fromkeys(authorized)))
+                                  and all(allowed(c, item) for item in dict.fromkeys(authorized)),
+                                  guard=_deletion_gate.hold if _deletion_gate is not None else None)
     return result if result is not None else ["rejected"] * len(events)
