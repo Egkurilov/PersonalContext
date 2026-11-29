@@ -8,7 +8,8 @@ from fastapi.responses import JSONResponse, Response
 
 from personalcontext.devices.extension_origin import origin_approved, valid_origin
 
-_PATHS = {"/api/v1/devices/enroll": "POST", "/api/v1/device/heartbeat": "POST", "/api/v1/device/config": "GET"}
+_PATHS = {"/api/v1/devices/enroll": "POST", "/api/v1/device/heartbeat": "POST", "/api/v1/device/config": "GET",
+          "/api/v1/ingest/batch": "POST"}
 _HEADERS = {"authorization", "content-type", "x-device-id"}
 
 

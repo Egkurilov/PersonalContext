@@ -69,6 +69,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.private_tls_dir = database_path.parent / "tls"
     app.state.deletion_root = deletion_root or database_path.parent / "deletion"
+    app.state.ingest_classifier = None  # No production classifier or collector is registered.
     app.state.deletion_provision_lock = asyncio.Lock()
     register_routes(app)
     app.add_middleware(RejectWebSockets)

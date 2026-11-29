@@ -10,10 +10,12 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 
 async def submit_capture[T](writer: Writer, latch: CaptureLatch, operation: Callable[[sqlite3.Connection], T | None],
                          validate: Callable[[sqlite3.Connection], bool], *,
-                         guard: Callable[[], AbstractContextManager[None]] | None = None) -> T | None:
+                         guard: Callable[[], AbstractContextManager[None]] | None = None,
+                         expected_ticket: int | None = None) -> T | None:
     """Run trusted callbacks in an immediate transaction; neither callback may commit."""
     ticket = latch.ticket()
-    if ticket is None:
+    if ticket is None or (expected_ticket is not None and
+                          (type(expected_ticket) is not int or ticket != expected_ticket)):
         return None
 
     def guarded(connection: sqlite3.Connection) -> T | None:
