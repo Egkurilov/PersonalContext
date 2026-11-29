@@ -1,6 +1,8 @@
 """Synthetic child holds an HTTP response after the ingest transaction commits."""
 
 import asyncio
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,13 +19,18 @@ def http_commit_then_wait(path, root, pipe, device, source):
     context = SanitizerContext(allowed_domains=frozenset({"example.org"}), private=False, sensitivity="ordinary")
     app.state.ingest_classifier = lambda _device, _origin, _body: context
     event = synthetic_event(device["device_id"], source)
-    stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-    event.update(policy_version=4, started_at=stamp, observed_at=stamp)
+    event.update(policy_version=4)
 
     @app.middleware("http")
     async def withhold(request, call_next):
         response = await call_next(request)
         if request.url.path == "/api/v1/ingest/batch" and response.status_code == 200:
+            with closing(sqlite3.connect(path)) as connection:
+                row = connection.execute("SELECT j.idempotency_key FROM events e JOIN jobs j ON j.idempotency_key=e.job_key "
+                                         "WHERE e.event_id=?", (event["event_id"],)).fetchone()
+            if row != ("event:" + event["event_id"],):
+                pipe.send(("not-committed", None))
+                return response
             pipe.send(("committed", event))
             await asyncio.Event().wait()
         return response
@@ -38,5 +45,7 @@ def http_commit_then_wait(path, root, pipe, device, source):
         if response.status_code != 200 or response.json()["local_paused"]:
             pipe.send(("resume-failed", None))
             return
+        stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        event.update(started_at=stamp, observed_at=stamp)
         client.post("/api/v1/ingest/batch", json=[event], headers={
             "Authorization": "Bearer " + device["token"], "X-Device-Id": device["device_id"]})
