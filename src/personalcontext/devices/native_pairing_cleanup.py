@@ -17,3 +17,11 @@ def discard_native(connection: sqlite3.Connection, token: object, code: object =
     deleted = connection.execute("DELETE FROM owner_sessions WHERE token_hash=?", (session_hash,)).rowcount
     if deleted:
         record_audit(connection, "owner_logout", "owner", int(time.time()))
+
+
+def discard_unshown_code(connection: sqlite3.Connection, code: object) -> None:
+    code_hash = digest_token(code)
+    if code_hash is None:
+        raise ValueError("Invalid native pairing code")
+    connection.execute("BEGIN IMMEDIATE")
+    connection.execute("DELETE FROM pairing_codes WHERE code_hash=?", (code_hash,))
