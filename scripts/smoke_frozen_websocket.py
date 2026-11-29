@@ -26,7 +26,7 @@ def main():
                 try:
                     with urlopen("http://127.0.0.1:17890/readyz", timeout=1):
                         break
-                except URLError:
+                except (URLError, TimeoutError):
                     time.sleep(0.25)
             with socket.create_connection(("127.0.0.1", 17890), timeout=5) as client:
                 client.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:17890\r\n"
