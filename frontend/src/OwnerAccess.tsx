@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { DeviceAccess } from "./DeviceAccess";
 import { PrivateNetwork } from "./PrivateNetwork";
-import { PrivacyPause } from "./PrivacyPause";
+import { ConsentPanel } from "./ConsentPanel";
 
 export function OwnerAccess() {
   const [signedIn, setSignedIn] = useState(false);
@@ -66,7 +66,7 @@ export function OwnerAccess() {
       <h2 id="owner-access">Доступ владельца</h2>
       {signedIn ? (
         <><p>Вход выполнен.</p><button disabled={busy} onClick={logout}>Выйти</button>
-          <PrivacyPause />
+          <ConsentPanel />
           <DeviceAccess />
           {window.location.origin === "http://127.0.0.1:17890" && <PrivateNetwork />}</>
       ) : (
