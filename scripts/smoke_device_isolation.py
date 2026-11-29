@@ -15,13 +15,15 @@ def _expect_unauthorized(operation):
         raise AssertionError("Cross-device or revoked credential was accepted")
 
 
-def check_devices(post, opener, base, csrf):
+def check_devices(post, opener, base, csrf, canaries):
     devices = []
     for _ in range(2):
         with post("/api/v1/devices/pairing-codes", {"scopes": "heartbeat,config"}, csrf) as response:
             code = json.load(response)["code"]
+            canaries.append(code)
         with post("/api/v1/devices/enroll", {"code": code}) as response:
             devices.append(json.load(response))
+            canaries.append(devices[-1]["token"])
     first, second = devices
     heartbeat = "/api/v1/device/heartbeat"
     with post(heartbeat, {"device_id": first["device_id"]}, bearer=first["token"]) as response:

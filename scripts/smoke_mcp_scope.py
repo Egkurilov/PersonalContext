@@ -5,12 +5,13 @@ from urllib.error import HTTPError
 from urllib.request import Request
 
 
-def check_mcp(opener, base, csrf):
+def check_mcp(opener, base, csrf, canaries):
     owner = {"Origin": base, "Content-Type": "application/json", "X-CSRF-Token": csrf}
     issue = Request(base + "/api/v1/mcp/credentials", data=b'{"scope":"status:read"}', headers=owner, method="POST")
     with opener.open(issue, timeout=5) as response:
         credential = json.load(response)
         assert credential["scope"] == "status:read" and credential["expires_in"] == 900
+        canaries.append(credential["token"])
     status = Request(base + "/api/v1/mcp/status", headers={"Authorization": "Bearer " + credential["token"]})
     with opener.open(status, timeout=5) as response:
         assert json.load(response) == {"scope": "status:read", "status": "ready"}

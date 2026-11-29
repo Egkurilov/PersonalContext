@@ -7,7 +7,7 @@ from urllib.request import Request
 EXTENSION = "chrome-extension://" + "a" * 32
 
 
-def check_extension(opener, base, csrf):
+def check_extension(opener, base, csrf, canaries):
     def send(path, body, origin, bearer=None):
         headers = {"Origin": origin, "Content-Type": "application/json"}
         if origin == base:
@@ -18,6 +18,7 @@ def check_extension(opener, base, csrf):
 
     with send("/api/v1/devices/pairing-codes/extension", {"scopes": "heartbeat", "origin": EXTENSION}, base) as response:
         code = json.load(response)["code"]
+        canaries.append(code)
     preflight = Request(base + "/api/v1/devices/enroll", method="OPTIONS", headers={
         "Origin": EXTENSION, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type",
     })
@@ -26,6 +27,7 @@ def check_extension(opener, base, csrf):
         assert response.headers.get("Access-Control-Allow-Credentials") is None
     with send("/api/v1/devices/enroll", {"code": code}, EXTENSION) as response:
         device = json.load(response)
+        canaries.append(device["token"])
         assert response.headers["Access-Control-Allow-Origin"] == EXTENSION
     with send("/api/v1/device/heartbeat", {"device_id": device["device_id"]}, EXTENSION, device["token"]) as response:
         assert response.status == 204

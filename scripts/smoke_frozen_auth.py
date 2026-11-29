@@ -1,5 +1,4 @@
 """Exercise frozen loopback authentication using only a synthetic database."""
-
 import http.cookiejar
 import json
 import os
@@ -14,6 +13,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
+import smoke_secret_canaries as canary_check
 from smoke_device_isolation import check_devices
 from smoke_local_credentials import check_local_credentials
 from smoke_policy_restart import restart_and_check
@@ -28,17 +28,19 @@ def main():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 17890))
     executable = Path(sys.argv[1] if len(sys.argv) > 1 else "dist/PersonalContext/PersonalContext.exe").resolve()
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile() as output:
         database = Path(directory) / "PersonalContext" / "data" / "context.db"
         database.parent.mkdir(parents=True)
         initialize_database(database)
         with closing(sqlite3.connect(database)) as connection:
             code = issue_bootstrap(connection, int(time.time()))
             connection.commit()
+        canaries = [code, CANDIDATE]
         env = os.environ.copy()
         env["LOCALAPPDATA"] = directory
-        process = subprocess.Popen([str(executable)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        process = subprocess.Popen([str(executable)], env=env, stdout=output, stderr=output)
+        cookies = http.cookiejar.CookieJar()
+        opener = build_opener(HTTPCookieProcessor(cookies))
         def post(path, value, csrf=None, bearer=None):
             headers = {"Origin": ORIGIN, "Content-Type": "application/json"}
             if csrf:
@@ -62,13 +64,18 @@ def main():
                 assert response.status == 204
             with post("/api/v1/auth/login", {"password": CANDIDATE}) as response:
                 assert response.status == 200
+                canaries.append(json.load(response)["csrf"])
+            canary_check.collect_session(cookies, canaries)
             with opener.open(ORIGIN + "/api/v1/auth/me", timeout=5) as response:
                 assert json.load(response) == {"role": "owner"}
             with post("/api/v1/auth/csrf", {}) as response:
                 csrf = json.load(response)["csrf"]
+                canaries.append(csrf)
             with post("/api/v1/auth/rotate", {}, csrf) as response:
                 csrf = json.load(response)["csrf"]
-            check_local_credentials(opener, ORIGIN, csrf)
+                canaries.append(csrf)
+            canary_check.collect_session(cookies, canaries)
+            check_local_credentials(opener, ORIGIN, csrf, canaries)
             check_filters(opener, ORIGIN, csrf)
             preview = {"kind": "web", "source": "example.org",
                        "data": {"url": "https://example.org/article?tracking=synthetic"}}
@@ -82,13 +89,15 @@ def main():
             with opener.open(request, timeout=5) as response:
                 result = json.load(response)
                 assert result["version"] == 3 and result["local_paused"] is False
-            process = restart_and_check(process, executable, env, opener, ORIGIN)
+            canary_check.emit_control()
+            process = restart_and_check(process, executable, env, opener, ORIGIN, output)
+            canary_check.emit_control()
             with post("/api/v1/privacy/pause", {}, csrf) as response:
                 assert response.status == 204
             with opener.open(ORIGIN + "/api/v1/privacy/policy", timeout=5) as response:
                 result = json.load(response)
                 assert result["paused"] is True and result["local_paused"] is True
-            device = check_devices(post, opener, ORIGIN, csrf)
+            device = check_devices(post, opener, ORIGIN, csrf, canaries)
             with opener.open(ORIGIN + "/api/v1/audit", timeout=5) as response:
                 audit = response.read()
                 assert b'"device_revoke"' in audit and b'"owner_session_rotate"' in audit and device["token"].encode() not in audit
@@ -100,9 +109,12 @@ def main():
                 assert error.code == 401
             else:
                 raise AssertionError("Logged-out session remains authorized")
-            print("Frozen synthetic authentication smoke passed")
         finally:
             process.terminate()
             process.wait(timeout=10)
+        output.seek(0)
+        assert len(canaries) >= 12, "Synthetic canary coverage incomplete"
+        canary_check.verify_canaries(output.read(), audit + canary_check.read_audit(database), canaries)
+        print("Frozen synthetic authentication and secret-canary smoke passed")
 if __name__ == "__main__":
     main()
