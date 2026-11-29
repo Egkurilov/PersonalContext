@@ -7,10 +7,8 @@ from concurrent.futures import Future
 from typing import Any
 
 from personalcontext.devices.extension_origin import valid_origin
-from personalcontext.devices.native_pairing import (
-    NativePairingResult,
-    issue_local_pairing,
-)
+from personalcontext.devices.native_pairing import NativePairingResult
+from personalcontext.devices.native_pairing_delivery import PairingDelivery
 from personalcontext.windows.pairing_code_window import show_pairing_code
 
 
@@ -57,13 +55,17 @@ class PairingWindow:
         password = tk.StringVar()
         tk.Entry(root, textvariable=password, show="*", width=40).pack(padx=16)
         pending: list[Future[NativePairingResult] | None] = [None]
+        delivery = PairingDelivery(self._app.state.scheduler.writer, self._app.state.loop)
 
         def finish(future: Future[NativePairingResult], deadline: float) -> None:
+            nonlocal delivery
             if not future.done() and time.monotonic() < deadline:
                 root.after(100, lambda: finish(future, deadline))
                 return
             if not future.done():
+                delivery.close()
                 future.cancel()
+                delivery = PairingDelivery(self._app.state.scheduler.writer, self._app.state.loop)
                 pending[0] = None
                 button.configure(state="normal")
                 messagebox.showerror("PersonalContext", "Результат не подтверждён. Повторите позже.", parent=root)
@@ -75,7 +77,13 @@ class PairingWindow:
             except Exception:  # noqa: BLE001 - no secrets or storage details in diagnostics
                 result = NativePairingResult("unavailable")
             if result.status == "ok" and result.code is not None:
-                show_pairing_code(root, result.code)
+                try:
+                    show_pairing_code(root, result.code)
+                    delivery.take(result)
+                except Exception:  # noqa: BLE001 - do not expose code or UI internals
+                    delivery.close()
+                    delivery = PairingDelivery(self._app.state.scheduler.writer, self._app.state.loop)
+                    messagebox.showerror("PersonalContext", "Не удалось показать код.", parent=root)
             else:
                 messagebox.showerror("PersonalContext", "Не удалось выдать код. Проверьте пароль и повторите позже.", parent=root)
 
@@ -87,8 +95,7 @@ class PairingWindow:
             if not candidate or not mask or (extension is not None and not valid_origin(extension)):
                 messagebox.showerror("PersonalContext", "Проверьте пароль, выбранные права и Origin.", parent=root)
                 return
-            operation = issue_local_pairing(self._app.state.owner_login, self._app.state.scheduler.writer,
-                                            candidate, mask, extension)
+            operation = delivery.issue(self._app.state.owner_login, candidate, mask, extension)
             candidate = ""
             try:
                 future = asyncio.run_coroutine_threadsafe(operation, self._app.state.loop)
@@ -101,6 +108,7 @@ class PairingWindow:
             root.after(100, lambda: finish(future, time.monotonic() + 30))
 
         def close() -> None:
+            delivery.close()
             if pending[0] is not None:
                 pending[0].cancel()
             password.set("")
