@@ -21,7 +21,7 @@ def delete_one(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatc
     connection.execute("BEGIN IMMEDIATE")
     try:
         if (not authorize_mutation(connection, token, csrf, now)
-                or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
+                or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0019",)]
                 or not supported_tables(connection)):
             return False
         generation = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
@@ -39,7 +39,7 @@ def delete_one(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatc
         raise RuntimeError("Deletion pause unavailable")
     with protected_store(root):
         _append_locked(root, event_id, row[0], row[1], expected_generation=generation[0])
-        removed = _reconcile_locked(connection, root=root, expected_generation=generation[0])
+        removed = _reconcile_locked(connection, root=root, expected_generation=generation[0], owner_time=now)
         if removed < 1 or connection.execute("SELECT 1 FROM events WHERE event_id=?", (event_id,)).fetchone() is not None:
             raise RuntimeError("Deletion recovery unavailable")
     if not latch.recovery_completed(recovery):

@@ -47,6 +47,9 @@ class DeleteOneTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await self.writer.submit(operation))
             self.assertTrue(self.latch.is_paused())
             self.assertEqual(await self.counts(), (0, 0))
+            audit = await self.writer.submit(lambda c: c.execute(
+                "SELECT event_type,actor,status FROM security_audit WHERE event_type='event_delete'").fetchall())
+            self.assertEqual(audit, [("event_delete", "owner", "success")])
             self.assertEqual(len(load_store(root)[0]), 1)
             self.assertTrue(self.latch.resume_if_unchanged(self.latch.generation()))
             context = SanitizerContext(allowed_domains=frozenset({"example.org"}), private=False, sensitivity="ordinary")
@@ -105,5 +108,8 @@ class DeleteOneTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.latch.resume_if_unchanged(recovery))
             self.assertEqual(await self.writer.submit(partial(reconcile_bound, root=root)), 1)
             self.assertEqual(await self.counts(), (0, 0))
+            audit = await self.writer.submit(lambda c: c.execute(
+                "SELECT event_type,actor,status FROM security_audit WHERE event_type='deletion_recovery'").fetchall())
+            self.assertEqual(audit, [("deletion_recovery", "system", "success")])
             self.assertTrue(self.latch.recovery_completed(recovery))
             self.assertTrue(self.latch.resume_if_unchanged(recovery))

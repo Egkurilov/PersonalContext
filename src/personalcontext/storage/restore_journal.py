@@ -1,4 +1,4 @@
-"""Verify revision 0018's journal before publishing a restored ledger."""
+"""Verify a revision 0018/0019 journal before publishing a restored ledger."""
 
 import os
 import sqlite3
@@ -16,7 +16,8 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
         tables = {row[0] for row in snapshot.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "events" not in tables:
             return  # Legacy schemas cannot contain ledger events; remain unbound after migration.
-        if (not supported_tables(snapshot) or snapshot.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
+        if (not supported_tables(snapshot) or snapshot.execute("SELECT version_num FROM alembic_version").fetchall()
+                not in ([("0018",)], [("0019",)])
                 or snapshot.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1").fetchone()):
             raise ValueError("Unsupported snapshot")
         row = snapshot.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()

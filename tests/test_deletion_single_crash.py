@@ -73,5 +73,8 @@ class DeleteOneCrashTests(unittest.IsolatedAsyncioTestCase):
                     with closing(sqlite3.connect(self.path)) as connection:
                         self.assertEqual(connection.execute("SELECT count(*) FROM events").fetchone()[0], 0)
                         self.assertEqual(connection.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
+                        audit = connection.execute("SELECT event_type,actor,status FROM security_audit "
+                                                   "WHERE event_type='deletion_recovery'").fetchall()
+                        self.assertEqual(audit, [("deletion_recovery", "system", "success")])
 
             await asyncio.to_thread(restart)

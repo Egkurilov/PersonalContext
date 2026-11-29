@@ -1,8 +1,10 @@
 """Apply verified deletion markers to the current event ledger and its outbox."""
 
 import sqlite3
+import time
 from pathlib import Path
 
+from personalcontext.audit.record import record_audit
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import deletion_marker
 from personalcontext.ingest.deletion.schema_guard import supported_tables
@@ -18,7 +20,8 @@ def reconcile_ledger(connection: sqlite3.Connection, *, root: Path, expected_gen
         return _reconcile_locked(connection, root=root, expected_generation=expected_generation)
 
 
-def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_generation: str | None = None) -> int:
+def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_generation: str | None = None,
+                      owner_time: int | None = None) -> int:
     """Caller holds protected_store throughout journal validation and SQLite commit."""
     if connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
         raise ValueError("Deletion reconciliation unavailable")
@@ -33,8 +36,8 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
     source_macs = {marker.source_mac for marker in markers}
     connection.execute("BEGIN IMMEDIATE")
     try:
-        if (connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
-                or not supported_tables(connection)):
+        revision = connection.execute("SELECT version_num FROM alembic_version").fetchall()
+        if revision not in ([("0018",)], [("0019",)]) or not supported_tables(connection):
             raise ValueError("Deletion reconciliation unavailable")
         if connection.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
                               "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
@@ -58,6 +61,9 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
                 raise ValueError("Deletion reconciliation unavailable")
             if connection.execute("DELETE FROM jobs WHERE idempotency_key=?", (job_key,)).rowcount != 1:
                 raise ValueError("Deletion reconciliation unavailable")
+        if remove and revision == [("0019",)]:
+            record_audit(connection, "event_delete" if owner_time is not None else "deletion_recovery",
+                         "owner" if owner_time is not None else "system", int(time.time()) if owner_time is None else owner_time)
         connection.commit()
         return len(remove)
     except BaseException:

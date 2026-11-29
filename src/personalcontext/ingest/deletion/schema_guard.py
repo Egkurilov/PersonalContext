@@ -1,4 +1,4 @@
-"""Known tables whose deletion lifecycle is understood in revision 0018."""
+"""Known tables whose deletion lifecycle is understood in revisions 0018 and 0019."""
 
 import sqlite3
 
