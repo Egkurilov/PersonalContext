@@ -4,6 +4,7 @@ import time
 import unittest
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
@@ -67,3 +68,23 @@ class SanitizerPreviewHttpTests(unittest.TestCase):
         self.assertIsNone(self.client.post(path, json=sample, headers=self.headers).json()["result"])
         self.assertEqual(self.client.post(path, json={**sample, "private": False}, headers=self.headers).status_code, 400)
         self.assertEqual(self.client.post(path, json={**sample, "data": "x" * 66000}, headers=self.headers).status_code, 413)
+
+    def test_nested_entity_path_is_rejected_without_echo(self):
+        value = quote("/&#38;#108;ogin", safe="/")
+        sample = {"kind": "web", "source": "example.org", "data": {"url": "https://example.org" + value}}
+        response = self.client.post("/api/v1/privacy/preview", json=sample, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["result"])
+        self.assertNotIn(value, response.text)
+        self.assertTrue(self.client.get("/api/v1/privacy/policy").json()["effective_paused"])
+
+    def test_nested_entity_title_is_rejected_without_echo(self):
+        value = "&#112;assword: synthetic"
+        for _ in range(5):
+            value = value.replace("&", "&amp;")
+        sample = {"kind": "web", "source": "example.org",
+                  "data": {"url": "https://example.org/article", "title": value}}
+        response = self.client.post("/api/v1/privacy/preview", json=sample, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["result"])
+        self.assertNotIn(value, response.text)

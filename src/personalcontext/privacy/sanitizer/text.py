@@ -35,7 +35,7 @@ def sanitize_text(value: object, max_bytes: object, *, allow_multiline: bool = T
         view = text
         for _ in range(2):
             view = unicodedata.normalize("NFKC", html.unescape(unquote(view, encoding="utf-8", errors="strict")))
-        if re.search(r"%[0-9a-fA-F]{2}", view) or len(view) > 16384:
+        if re.search(r"%[0-9a-fA-F]{2}", view) or html.unescape(view) != view or len(view) > 16384:
             return None
     except (UnicodeError, ValueError):
         return None
