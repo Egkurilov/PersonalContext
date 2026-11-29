@@ -4,6 +4,7 @@ import sqlite3
 
 from personalcontext.audit.record import record_audit
 from personalcontext.auth.owner_sessions import authorize_mutation
+from personalcontext.privacy.filters.legacy_numeric import legacy_numeric_rules
 from personalcontext.privacy.filters.rules import FIELDS, FilterRules, valid_rules
 from personalcontext.privacy.policy_store import PolicyResult, load_policy
 from personalcontext.privacy.policy_validation import MAX_TIME
@@ -15,7 +16,7 @@ def load_filters(connection: sqlite3.Connection) -> FilterRules | None:
         return None
     groups = {field: frozenset(value for kind, value in rows if kind == field) for field in FIELDS}
     result = FilterRules(**groups)
-    return result if valid_rules(result) else None
+    return result if valid_rules(result) or legacy_numeric_rules(result) else None
 
 
 def save_filters(connection: sqlite3.Connection, token: object, csrf: object, expected: object,

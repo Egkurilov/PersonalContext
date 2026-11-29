@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+_NUMERIC_END = re.compile(r"(?:[0-9]+|0x[0-9a-f]*)\Z")
 
 
 def _host(value: str) -> str:
@@ -16,7 +17,8 @@ def _host(value: str) -> str:
         if all(character in "0123456789." for character in value):
             raise ValueError from None
         encoded = value.removesuffix(".").encode("idna").decode("ascii").lower()
-        if len(encoded) > 253 or any(not _LABEL.fullmatch(label) for label in encoded.split(".")):
+        if (len(encoded) > 253 or any(not _LABEL.fullmatch(label) for label in encoded.split("."))
+                or _NUMERIC_END.fullmatch(encoded.rsplit(".", 1)[-1])):
             raise ValueError from None
         return encoded
     return f"[{address.compressed}]" if address.version == 6 else str(address)
