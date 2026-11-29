@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { readConsent, withdrawConsent, type Consent } from "./consentApi";
 import { pauseCapture } from "./privacyPauseApi";
+import { SourceConsent } from "./SourceConsent";
 
 const labels: Record<string, string> = { metadata: "метаданные", text: "текст", ocr: "текст с экрана" };
 
@@ -43,8 +44,7 @@ export function ConsentPanel() {
 
   return <section aria-labelledby="consent-title">
     <h2 id="consent-title">Согласие и приватность</h2>
-    <p>Реальный сбор активности сейчас недоступен. Выдача новых разрешений появится после проверки защиты;
-      для каждого источника можно будет выбрать метаданные, текст или OCR отдельно.</p>
+    <p>Реальный сбор активности сейчас недоступен. Вы можете подготовить выбор для источника без включения сбора.</p>
     <p>Данные предназначены для локального хранения. Отзыв запрещает дальнейший сбор, но не удаляет уже сохранённые данные;
       удаление и полная проверка хранения ещё разрабатываются.</p>
     {policy === null ? <p>Состояние согласия неизвестно.</p> : <>
@@ -57,6 +57,8 @@ export function ConsentPanel() {
         {policy.expires_at > 0 && <p>Срок политики: {new Date(policy.expires_at * 1000).toLocaleString("ru-RU")}.</p>}
       </>}
     </>}
+    {policy !== null && <SourceConsent policy={policy} busy={busy} onBusy={(value) => { setConfirm(false); setBusy(value); }}
+      onRefresh={refresh} />}
     <button type="button" disabled={busy} onClick={() => void change("pause")}>Приостановить сбор</button>{" "}
     <button type="button" disabled={busy || policy === null} onClick={() => setConfirm(true)}>Отозвать согласие</button>{" "}
     <button type="button" disabled={busy} onClick={() => { setMessage(""); void refresh(); }}>Обновить состояние</button>
