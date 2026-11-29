@@ -7,14 +7,7 @@ from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.reconcile import reconcile_ledger
-
-_TABLES = {
-    "alembic_version", "app_metadata", "auth_attempts", "auth_rate_clocks", "bootstrap_codes",
-    "capture_policy", "capture_policy_grants", "capture_policy_sources", "devices", "events",
-    "extension_devices", "extension_pairings", "jobs", "mcp_credentials", "owner_credentials",
-    "owner_sessions", "pairing_codes", "privacy_filter_rules", "private_network_candidate",
-    "security_audit", "sources",
-}
+from personalcontext.ingest.deletion.schema_guard import supported_tables
 
 
 def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
@@ -23,7 +16,7 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
         tables = {row[0] for row in snapshot.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "events" not in tables:
             return  # Legacy schemas cannot contain ledger events; remain unbound after migration.
-        if (tables != _TABLES or snapshot.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
+        if (not supported_tables(snapshot) or snapshot.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
                 or snapshot.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1").fetchone()):
             raise ValueError("Unsupported snapshot")
         row = snapshot.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()

@@ -7,6 +7,7 @@ from pathlib import Path
 from personalcontext.audit.record import record_audit
 from personalcontext.auth.owner_sessions import authorize_mutation
 from personalcontext.ingest.deletion.reconcile import reconcile_ledger
+from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
 
@@ -26,7 +27,9 @@ def bind_journal(connection: sqlite3.Connection, *, root: Path, token: object, c
         try:
             if (not authorize_mutation(connection, token, csrf, now)
                     or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
+                    or not supported_tables(connection)
                     or connection.execute("SELECT 1 FROM events LIMIT 1").fetchone() is not None
+                    or connection.execute("SELECT 1 FROM jobs LIMIT 1").fetchone() is not None
                     or connection.execute("SELECT 1 FROM app_metadata WHERE key=?", (_BINDING,)).fetchone() is not None):
                 connection.rollback()
                 return False

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import deletion_marker
+from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
 
@@ -25,7 +26,11 @@ def reconcile_ledger(connection: sqlite3.Connection, *, root: Path, expected_gen
         source_macs = {marker.source_mac for marker in markers}
         connection.execute("BEGIN IMMEDIATE")
         try:
-            if connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]:
+            if (connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0018",)]
+                    or not supported_tables(connection)):
+                raise ValueError("Deletion reconciliation unavailable")
+            if connection.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
+                                  "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
                 raise ValueError("Deletion reconciliation unavailable")
             rows = connection.execute(
                 "SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
