@@ -61,6 +61,7 @@ def read_firewall_snapshot(boundary: PrivateBoundary) -> tuple[list[FirewallProf
         shell = Path(system_root) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         env = os.environ.copy()
         env["PC_FIREWALL_ADDRESS"] = boundary.address
+        env["PC_FIREWALL_PORT"] = str(boundary.port)
         encoded = base64.b64encode(SCRIPT.encode("utf-16le")).decode("ascii")
         result = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
                                 capture_output=True, timeout=45, env=env,

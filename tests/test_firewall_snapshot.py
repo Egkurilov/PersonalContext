@@ -30,6 +30,14 @@ class FirewallSnapshotTests(unittest.TestCase):
         bad = {**self.snapshot, "rules": [{**self.snapshot["rules"][0], "remote": ["Any"]}]}
         self.assertFalse(self.call(bad))
 
+    def test_validated_boundary_port_is_used_by_snapshot(self):
+        result = subprocess.CompletedProcess([], 0, stdout=json.dumps(self.snapshot).encode(), stderr=b"")
+        with (patch("personalcontext.network.firewall.windows.sys.platform", "win32"),
+              patch.dict("personalcontext.network.firewall.windows.os.environ", {"SystemRoot": r"C:\Windows"}),
+              patch("personalcontext.network.firewall.windows.subprocess.run", return_value=result) as run):
+            self.assertTrue(inspect_firewall(self.boundary, self.exe))
+        self.assertEqual(run.call_args.kwargs["env"]["PC_FIREWALL_PORT"], "18443")
+
     def test_unknown_malformed_or_missing_values_fail_closed(self):
         for payload in ({}, {"profiles": [], "rules": []}, {**self.snapshot, "extra": True},
                         {**self.snapshot, "rules": [{**self.snapshot["rules"][0], "edge": None}]},
