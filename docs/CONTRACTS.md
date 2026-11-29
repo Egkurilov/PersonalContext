@@ -19,6 +19,8 @@ SQLite Backup API, encrypted backup with tombstones/manifest, restore integrity_
 
 Revision 0018 restore requires its bound, current authenticated deletion journal in the active `%LOCALAPPDATA%/PersonalContext/data/deletion` profile and reconciles marked events and jobs in memory before publishing. Missing or mismatched journal, unsupported tables, unknown/orphan jobs, active marked jobs and remaining expired events fail closed; an empty snapshot also requires the journal. Expiry is checked against current wall time and can be affected by clock rollback; retention reconciliation is unfinished. The encrypted backup is unchanged. Legacy schemas remain unbound and cannot use guarded ingest; safe migration of their deletion history and complete derived-data restore remain open.
 
+Restore publishes a flushed private temporary file by a non-replacing same-volume NTFS hard link in an owner-protected destination directory. Process termination before linking leaves no destination; termination after linking leaves the complete destination and may leave a private temporary hard link. Automatic orphan cleanup is not implemented; power-loss durability remains unverified. Existing insecure or non-NTFS destination directories are rejected without changing their ACLs.
+
 ## API v1
 - POST /api/v1/auth/bootstrap, /login, /logout, /rotate; cookie/CSRF; GET /me. Session rotation requires the current session, CSRF and Origin, replaces both secrets atomically and preserves the original expiry.
 - GET/POST /api/v1/network/private/config: local owner-only review and preparation of a disabled HTTPS candidate; POST requires Origin, CSRF and revision. No passphrase is returned. This endpoint does not activate network access.

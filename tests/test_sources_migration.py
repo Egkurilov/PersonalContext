@@ -40,7 +40,10 @@ def config_for(path: Path) -> Config:
 @unittest.skipUnless(sys.platform == "win32", "DPAPI backup requires Windows")
 class SourcesMigrationTests(unittest.TestCase):
     def test_upgrade_preserves_prior_audit_and_backup_restores_old_schema(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            protect_fixture(Path(directory))
             path = Path(directory) / "context.db"
             initialize_database(path)
             command.downgrade(config_for(path), "0009")

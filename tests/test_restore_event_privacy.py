@@ -1,6 +1,7 @@
 """An old event-bearing backup must not silently restore deleted activity."""
 
 import hashlib
+import os
 import sqlite3
 import sys
 import tempfile
@@ -58,7 +59,10 @@ class RestoreEventPrivacyTests(unittest.TestCase):
             self.assertFalse(destination.exists())
 
     def test_older_schema_without_event_ledger_still_restores(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            protect_fixture(Path(directory))
             source = Path(directory) / "legacy.db"
             with closing(sqlite3.connect(source)) as connection:
                 connection.execute("CREATE TABLE alembic_version(version_num TEXT PRIMARY KEY)")

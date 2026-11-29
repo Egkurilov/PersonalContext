@@ -1,10 +1,10 @@
 import argparse
-import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 from personalcontext.storage.restore_journal import reconcile_snapshot
+from personalcontext.storage.restore_publish import publish_snapshot
 from personalcontext.storage.restore_security import reset_restored_access
 
 
@@ -24,19 +24,7 @@ def restore_backup(backup: Path, destination: Path) -> None:
         if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise sqlite3.DatabaseError("Restored snapshot integrity check failed")
         data = snapshot.serialize()
-    created = False
-    try:
-        with destination.open("xb") as output:
-            created = True
-            output.write(data)
-            output.flush()
-            os.fsync(output.fileno())
-    except FileExistsError:
-        raise
-    except OSError:
-        if created:
-            destination.unlink(missing_ok=True)
-        raise
+    publish_snapshot(destination, data)
 
 
 def main() -> None:
