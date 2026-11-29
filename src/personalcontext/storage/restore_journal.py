@@ -8,6 +8,7 @@ from pathlib import Path
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.reconcile import reconcile_ledger
 from personalcontext.ingest.deletion.schema_guard import supported_tables
+from personalcontext.storage.snapshot_leases.retire import retire_snapshot_leases
 
 
 def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
@@ -30,6 +31,7 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
         snapshot.execute("PRAGMA foreign_keys=ON")
         if snapshot.execute("PRAGMA foreign_key_check").fetchone() is not None:
             raise ValueError("Invalid references")
+        retire_snapshot_leases(snapshot)
         root = Path(os.environ["LOCALAPPDATA"]) / "PersonalContext" / "data" / "deletion"
         reconcile_ledger(snapshot, root=root, expected_generation=row[0])
         now = int(time.time())

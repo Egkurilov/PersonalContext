@@ -58,7 +58,15 @@ class RestoreDeletionV18Tests(unittest.TestCase):
                            "'metadata','{}','{}',1,4102444800,?)", (event, device, source, "synthetic-key", b'a' * 32, job))
                 db.commit()
                 backup = backup_database(db, path)
+                db.execute("UPDATE jobs SET status='running',attempts=1,lease_token=?,lease_until=?", (uuid.uuid4().hex, 2**40))
+                db.commit()
+                running_backup = backup_database(db, path)
             append_identity(journal, event, source, "synthetic-key")
+            running_destination = parent / "restored-running.db"
+            restore_backup(running_backup, running_destination)
+            with closing(sqlite3.connect(running_destination)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone(), (0,))
+                self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone(), (0,))
             destination = parent / "restored.db"
             restore_backup(backup, destination)
             with closing(sqlite3.connect(destination)) as db:
