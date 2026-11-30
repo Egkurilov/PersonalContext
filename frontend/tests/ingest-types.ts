@@ -1,0 +1,36 @@
+import type { components, paths } from "../../build/contracts/ingest";
+
+type Operation = paths["/api/v1/ingest/batch"]["post"];
+type Batch = Operation["requestBody"]["content"]["application/json"];
+type Result = Operation["responses"][200]["content"]["application/json"];
+type Visit = components["schemas"]["WebVisit"];
+
+const event: Visit = {
+  schema_version: 1,
+  event_id: "00000000-0000-4000-8000-000000000001",
+  device_id: "00000000-0000-4000-8000-000000000002",
+  source_id: "00000000-0000-4000-8000-000000000003",
+  source_event_key: "synthetic",
+  kind: "web_visit",
+  quality: "measured",
+  timezone: "UTC",
+  policy_version: 1,
+  consent_scope: "metadata",
+  granularity: "point",
+  duration_ms: null,
+  started_at: "2026-01-01T00:00:00Z",
+  ended_at: null,
+  observed_at: "2026-01-01T00:00:00Z",
+  provenance: { collector: "browser", collector_version: "1.0.0", import_id: null },
+  payload: { domain: "example.org", url: "https://example.org/" },
+};
+const batch: Batch = [event];
+const result: Result = { results: ["accepted", "duplicate", "conflict", "rejected"] };
+const header: Operation["parameters"]["header"] = { "X-Device-Id": event.device_id };
+// @ts-expect-error unknown result is not part of the wire contract
+const badResult: Result = { results: ["accepted_by_guess"] };
+// @ts-expect-error unsupported kind is not an implemented event
+const badEvent: Batch = [{ ...event, kind: "unknown" }];
+// @ts-expect-error device binding is required
+const badHeader: Operation["parameters"]["header"] = {};
+void [batch, result, header, badResult, badEvent, badHeader];
