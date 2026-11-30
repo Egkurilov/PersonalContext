@@ -25,6 +25,7 @@ from personalcontext.network.middleware import restrict_requests
 from personalcontext.network.protocols.websocket import RejectWebSockets
 from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.storage.initialize import initialize_database
+from personalcontext.windows.session_guard.desktop import input_desktop_is_default
 from personalcontext.windows.session_guard.session import current_session_unlocked
 
 
@@ -76,6 +77,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
     app.state.deletion_root = deletion_root or database_path.parent / "deletion"
     app.state.ingest_classifier = None  # No production classifier or collector is registered.
     app.state.windows_session_guard = current_session_unlocked  # Available to a future adapter; never called on startup.
+    app.state.windows_desktop_guard = input_desktop_is_default  # Dormant additional prerequisite, not capture authorization.
     app.state.deletion_provision_lock = asyncio.Lock()
     register_routes(app)
     app.add_middleware(RejectWebSockets)
