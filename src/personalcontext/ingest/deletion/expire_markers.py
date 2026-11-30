@@ -8,7 +8,7 @@ from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _append_verified_locked, _load_locked
 
 
-def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: int, limit: int) -> tuple[str, int]:
+def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: int, limit: int) -> tuple[str, tuple[str, ...]]:
     """The caller holds the store lock until journal-backed reconciliation completes."""
     connection.execute("BEGIN IMMEDIATE")
     try:
@@ -32,6 +32,6 @@ def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: in
             raise RuntimeError("Retention unavailable")
         for event_id, source_id, source_key, *_ in rows:
             checkpoint = _append_verified_locked(root, protected, checkpoint, event_id, source_id, source_key)
-        return generation, len(rows)
+        return generation, tuple(row[0] for row in rows)
     finally:
         connection.rollback()

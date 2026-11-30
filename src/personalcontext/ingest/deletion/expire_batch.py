@@ -22,19 +22,27 @@ def expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureLa
         raise
 
 
-def _expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, now: int) -> int:
+def prepare_expiry(connection: sqlite3.Connection, *, latch: CaptureLatch, now: int) -> int | None:
     if (connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,)
             or type(now) is not int or not 0 <= now <= 2**53 - 1):
         raise ValueError("Retention unavailable")
     observe_retention_time(connection, now)
     if connection.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<0 OR expires_at<=? "
                           "LIMIT 1", (now,)).fetchone() is None:
-        return 0
+        return None
     recovery = latch.require_recovery()
     if not latch.drain(10):
         raise RuntimeError("Retention unavailable")
+    return recovery
+
+
+def _expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, now: int) -> int:
+    recovery = prepare_expiry(connection, latch=latch, now=now)
+    if recovery is None:
+        return 0
     with protected_store(root):
-        generation, marked = append_expired_locked(connection, root=root, now=now, limit=MAX_BATCH)
+        generation, identities = append_expired_locked(connection, root=root, now=now, limit=MAX_BATCH)
+        marked = len(identities)
         removed = _reconcile_locked(connection, root=root, expected_generation=generation)
         if removed < marked:
             raise RuntimeError("Retention unavailable")

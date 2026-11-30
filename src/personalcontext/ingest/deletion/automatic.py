@@ -6,12 +6,19 @@ from functools import partial
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
-from personalcontext.ingest.deletion.expire_batch import MAX_BATCH, expire_batch
+from personalcontext.ingest.deletion.expire_batch import (
+    MAX_BATCH,
+    expire_batch,
+    prepare_expiry,
+)
+from personalcontext.ingest.deletion.expire_markers import append_expired_locked
 from personalcontext.ingest.deletion.retention_clock import (
     _MONO_ANCHOR,
     _read,
     observe_retention_time,
 )
+from personalcontext.ingest.deletion.snapshot_async import reconcile_snapshot
+from personalcontext.ingest.deletion.store_guard import protected_store
 from personalcontext.jobs.writer import Writer
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
@@ -31,21 +38,47 @@ def automatic_expiry(connection: sqlite3.Connection, *, root: Path, latch: Captu
         raise
 
 
-def _automatic_expiry(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, now: int) -> int:
+def _ready(connection: sqlite3.Connection, now: int) -> bool:
     row = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
     if row is None:
-        return 0
+        return False
     if not isinstance(row[0], str) or _GENERATION.fullmatch(row[0]) is None:
         raise RuntimeError("Retention unavailable")
     old_anchor = _read(connection, _MONO_ANCHOR)
     current = observe_retention_time(connection, now)
     anchor = _read(connection, _MONO_ANCHOR)
     if old_anchor is None or anchor is None or current - anchor < _WARMUP:
-        return 0
-    if connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone() is not None:
+        return False
+    return connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone() is None
+
+
+def _automatic_expiry(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, now: int) -> int:
+    if not _ready(connection, now):
         return 0
     return expire_batch(connection, root=root, latch=latch, now=now)
 
 
+def _prepare_scheduled(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch,
+                       now: int) -> tuple[str, tuple[str, ...], int] | None:
+    try:
+        if not _ready(connection, now):
+            return None
+        recovery = prepare_expiry(connection, latch=latch, now=now)
+        if recovery is None:
+            return None
+        with protected_store(root):
+            generation, identities = append_expired_locked(connection, root=root, now=now, limit=MAX_BATCH)
+        return generation, identities, recovery
+    except Exception:
+        if not latch.is_paused():
+            latch.pause()
+        raise
+
+
 async def run_automatic_expiry(writer: Writer, *, root: Path, latch: CaptureLatch) -> bool:
-    return await writer.submit(partial(automatic_expiry, root=root, latch=latch, now=_wall_seconds())) == MAX_BATCH
+    stage = await writer.submit(partial(_prepare_scheduled, root=root, latch=latch, now=_wall_seconds()))
+    if stage is None:
+        return False
+    generation, identities, recovery = stage
+    await reconcile_snapshot(writer, root=root, latch=latch, generation=generation, identities=identities, recovery=recovery)
+    return len(identities) == MAX_BATCH

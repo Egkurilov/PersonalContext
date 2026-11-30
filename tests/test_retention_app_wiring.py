@@ -14,7 +14,7 @@ from personalcontext.app import create_app
 class RetentionAppWiringTests(unittest.TestCase):
     def test_lifespan_runs_retention_and_keeps_collector_disabled(self):
         with tempfile.TemporaryDirectory() as directory, patch(
-            "personalcontext.ingest.deletion.automatic.automatic_expiry", return_value=0
+            "personalcontext.ingest.deletion.automatic._prepare_scheduled", return_value=None
         ) as expiry:
             app = create_app(Path(directory) / "synthetic.db")
             with TestClient(app, base_url="http://127.0.0.1:17890", client=("127.0.0.1", 1)) as client:
@@ -29,7 +29,7 @@ class RetentionAppWiringTests(unittest.TestCase):
 
     def test_retention_failure_marks_app_unready_and_keeps_capture_paused(self):
         with tempfile.TemporaryDirectory() as directory, patch(
-            "personalcontext.ingest.deletion.automatic.automatic_expiry", side_effect=ValueError("synthetic")
+            "personalcontext.ingest.deletion.automatic._prepare_scheduled", side_effect=ValueError("synthetic")
         ):
             app = create_app(Path(directory) / "synthetic.db")
             with (self.assertRaises(ValueError),

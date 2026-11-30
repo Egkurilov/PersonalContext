@@ -15,11 +15,30 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from test_deletion_expire_batch import ExpireBatchTests
 
+from personalcontext.ingest.deletion.automatic import run_automatic_expiry
 from personalcontext.ingest.deletion.expire_batch import expire_batch
 from personalcontext.ingest.deletion.store import load_store
 
 
-async def measure(live: int, batch: int) -> None:
+async def staged(case: ExpireBatchTests, root: Path) -> tuple[float, float, int]:
+    delays: list[float] = []
+    with (patch("personalcontext.ingest.deletion.automatic._wall_seconds", side_effect=[1999, 2059]),
+          patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=[1000, 1060, 1060])):
+        if await run_automatic_expiry(case.writer, root=root, latch=case.latch):
+            raise RuntimeError("Synthetic clock warmup failed")
+        start = time.perf_counter()
+        task = asyncio.create_task(run_automatic_expiry(case.writer, root=root, latch=case.latch))
+        while not task.done():
+            t0 = time.perf_counter()
+            await case.writer.submit(lambda connection: connection.execute("SELECT 1").fetchone())
+            delays.append(time.perf_counter() - t0)
+            await asyncio.sleep(0.1)
+        if not await task:
+            raise RuntimeError("Synthetic staged pass did not fill the batch")
+        return time.perf_counter() - start, max(delays, default=0), len(delays)
+
+
+async def measure(live: int, batch: int, use_staged: bool = False) -> None:
     case = ExpireBatchTests("runTest")
     await case.asyncSetUp()
     try:
@@ -43,17 +62,23 @@ async def measure(live: int, batch: int) -> None:
 
             await case.writer.submit(insert)
             durations, removed = [], 0
-            with patch("personalcontext.ingest.deletion.expire_batch.MAX_BATCH", batch):
-                for _ in range(400 // batch):
-                    start = time.perf_counter()
-                    removed += await case.writer.submit(partial(expire_batch, root=root, latch=case.latch, now=2000))
-                    durations.append(round(time.perf_counter() - start, 3))
+            max_delay, samples = 0.0, 0
+            if use_staged:
+                elapsed, max_delay, samples = await staged(case, root)
+                durations, removed = [round(elapsed, 3)], 400
+            else:
+                with patch("personalcontext.ingest.deletion.expire_batch.MAX_BATCH", batch):
+                    for _ in range(400 // batch):
+                        start = time.perf_counter()
+                        removed += await case.writer.submit(partial(expire_batch, root=root, latch=case.latch, now=2000))
+                        durations.append(round(time.perf_counter() - start, 3))
             if (removed != 400 or await case.counts() != (live + 1, live + 1)
                     or len(load_store(root)[0]) != 400):
                 raise RuntimeError("Synthetic retention count mismatch")
             print(json.dumps({"scope": "synthetic in-process; not release, LAN or frozen", "live_events": live + 1,
                               "expired_events": 400, "batch_size": batch, "pass_seconds": durations,
-                              "total_seconds": round(sum(durations), 3), "logical_cpus": os.cpu_count()}))
+                              "total_seconds": round(sum(durations), 3), "logical_cpus": os.cpu_count(),
+                              "staged": use_staged, "writer_max_seconds": round(max_delay, 3), "writer_samples": samples}))
     finally:
         await case.asyncTearDown()
 
@@ -62,10 +87,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", type=int, default=10000)
     parser.add_argument("--batch", type=int, choices=(100, 400), default=400)
+    parser.add_argument("--staged", action="store_true")
     args = parser.parse_args()
-    if sys.platform != "win32" or not 0 <= args.live <= 900000:
+    if sys.platform != "win32" or not 0 <= args.live <= 900000 or (args.staged and args.batch != 400):
         parser.error("Windows and 0..900000 synthetic live rows are required")
-    asyncio.run(measure(args.live, args.batch))
+    asyncio.run(measure(args.live, args.batch, args.staged))
 
 
 if __name__ == "__main__":
