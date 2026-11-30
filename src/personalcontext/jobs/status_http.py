@@ -35,4 +35,6 @@ async def status(request: Request) -> Response:
         return error(503, "unavailable")
     if counts is None:
         return error(401, "unauthorized")
+    if counts == "expired":
+        return error(503, "unavailable")
     return JSONResponse({"scope": "unexpired_event_normalization", **counts}, headers={"Cache-Control": "no-store"})
