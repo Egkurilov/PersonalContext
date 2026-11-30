@@ -72,6 +72,7 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
 
     def execute(connection: sqlite3.Connection) -> list[VisitResult]:
         results: list[VisitResult] = []
+        slots = _deletion_gate.available_slots(connection) if _deletion_gate is not None else None
         for event in events:
             if event is None:
                 results.append("rejected")
@@ -84,9 +85,17 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
             current = current_request(connection, request)
             outcome = None
             if current and allowed(connection, current):
-                outcome = (record_state(connection, event, current, now) if isinstance(event, WindowsState)
-                           else record_app(connection, event, current, context, latch, now) if isinstance(event, AppActive)
-                           else _record(connection, event, current, context, latch, now))
+                existing = slots is None or slots > 0 or connection.execute(
+                    "SELECT 1 FROM events WHERE event_id=? OR (source_id=? AND source_event_key=?) LIMIT 1",
+                    (event.event_id, event.source_id, event.source_event_key)).fetchone() is not None
+                if existing:
+                    outcome = (record_state(connection, event, current, now) if isinstance(event, WindowsState)
+                               else record_app(connection, event, current, context, latch, now) if isinstance(event, AppActive)
+                               else _record(connection, event, current, context, latch, now))
+                    if outcome == "accepted" and slots is not None:
+                        if slots <= 0:
+                            raise RuntimeError("Deletion capacity unavailable")
+                        slots -= 1
             results.append(outcome if outcome is not None else "rejected")
             if outcome is not None:
                 assert current is not None

@@ -7,6 +7,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
+from personalcontext.ingest.deletion.capacity import available_slots
 from personalcontext.ingest.deletion.checkpoint import Checkpoint
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import deletion_marker
@@ -74,6 +75,13 @@ class DeletionGate:
             self.latch.pause()
             raise RuntimeError("Deletion journal unavailable")
         return bool(self._events or self._sources)
+
+    def available_slots(self, connection: sqlite3.Connection) -> int:
+        self.require_binding(connection)
+        if self._checkpoint is None:
+            self.latch.pause()
+            raise RuntimeError("Deletion journal unavailable")
+        return available_slots(connection, self._checkpoint)
 
     def blocks_identity(self, event_id: object, source_id: object, source_key: object) -> bool:
         if self._key is None:

@@ -7,7 +7,9 @@ from pathlib import Path
 from personalcontext.auth.owner_sessions import authorize_mutation
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.content_marker import content_marker
+from personalcontext.ingest.deletion.coverage import MarkerCoverage
 from personalcontext.ingest.deletion.key_vault import _open_key
+from personalcontext.ingest.deletion.marker import deletion_marker
 from personalcontext.ingest.deletion.reconcile import _reconcile_locked
 from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _append_verified_marker, _load_locked
@@ -53,13 +55,16 @@ def delete_content_one(connection: sqlite3.Connection, *, root: Path, latch: Cap
                     or connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone() != generation
                     or current != row or connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
                 return False
-            protected, _, _, checkpoint = _load_locked(root, expected_generation=generation[0])
-            marker = content_marker(_open_key(protected), event_id, row[0], row[1])
+            protected, _, markers, checkpoint = _load_locked(root, expected_generation=generation[0])
+            key = _open_key(protected)
+            marker = content_marker(key, event_id, row[0], row[1])
+            covered = MarkerCoverage(markers).covers(marker, deletion_marker(key, event_id, row[0], row[1]))
             checked_at = clock()
             if (type(checked_at) is not int or checked_at < now
                     or not authorize_mutation(connection, token, csrf, checked_at)):
                 return False
-            _append_verified_marker(root, protected, checkpoint, marker)
+            if not covered:
+                _append_verified_marker(root, protected, checkpoint, marker)
         finally:
             connection.rollback()
         _reconcile_locked(connection, root=root, expected_generation=generation[0], owner_time=checked_at)

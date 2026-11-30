@@ -4,8 +4,11 @@ import sqlite3
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
+from personalcontext.ingest.deletion.coverage import MarkerCoverage
+from personalcontext.ingest.deletion.key_vault import _open_key
+from personalcontext.ingest.deletion.marker import deletion_marker
 from personalcontext.ingest.deletion.schema_guard import supported_tables
-from personalcontext.ingest.deletion.store import _append_verified_locked, _load_locked
+from personalcontext.ingest.deletion.store import _append_verified_marker, _load_locked
 
 
 def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: int, limit: int) -> tuple[str, tuple[str, ...]]:
@@ -19,7 +22,8 @@ def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: in
         if binding is None or not isinstance(binding[0], str) or _GENERATION.fullmatch(binding[0]) is None:
             raise RuntimeError("Retention unavailable")
         generation = binding[0]
-        protected, _, _, checkpoint = _load_locked(root, expected_generation=generation)
+        protected, _, markers, checkpoint = _load_locked(root, expected_generation=generation)
+        coverage, key = MarkerCoverage(markers), _open_key(protected)
         if connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
             raise RuntimeError("Retention unavailable")
         if connection.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<0 LIMIT 1").fetchone():
@@ -31,7 +35,10 @@ def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: in
                or row[4] != "event.normalize.v1" or row[5] not in ("pending", "done", "failed") for row in rows):
             raise RuntimeError("Retention unavailable")
         for event_id, source_id, source_key, *_ in rows:
-            checkpoint = _append_verified_locked(root, protected, checkpoint, event_id, source_id, source_key)
+            marker = deletion_marker(key, event_id, source_id, source_key)
+            if not coverage.covers(marker):
+                checkpoint = _append_verified_marker(root, protected, checkpoint, marker)
+                coverage.add(marker)
         return generation, tuple(row[0] for row in rows)
     finally:
         connection.rollback()

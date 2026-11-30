@@ -3,6 +3,9 @@
 import os
 from pathlib import Path
 
+from personalcontext.ingest.deletion.append_identity import (
+    _append_verified_locked as _append_verified_locked,  # noqa: PLC0414
+)
 from personalcontext.ingest.deletion.chain import _HEADER, _MAX_RECORDS, _RECORD
 from personalcontext.ingest.deletion.chain_vault import (
     new_protected_chain,
@@ -15,6 +18,7 @@ from personalcontext.ingest.deletion.checkpoint_vault import (
     open_checkpoint,
     seal_checkpoint,
 )
+from personalcontext.ingest.deletion.coverage import MarkerCoverage
 from personalcontext.ingest.deletion.key_vault import create_key, marker_from_key
 from personalcontext.ingest.deletion.marker import DeletionMarker
 from personalcontext.ingest.deletion.store_files import (
@@ -97,14 +101,10 @@ def append_identity(root: Path, event_id: object, source_id: object, source_key:
 def _append_locked(root: Path, event_id: object, source_id: object, source_key: object,
                    *, expected_generation: str | None = None) -> Checkpoint:
     """Caller holds protected_store; validate generation before touching the journal."""
-    protected, _, _, checkpoint = _load_locked(root, expected_generation=expected_generation)
-    return _append_verified_locked(root, protected, checkpoint, event_id, source_id, source_key)
-
-
-def _append_verified_locked(root: Path, protected: bytes, checkpoint: Checkpoint, event_id: object,
-                            source_id: object, source_key: object) -> Checkpoint:
-    """Append using a checkpoint verified under the same uninterrupted store lock."""
+    protected, _, markers, checkpoint = _load_locked(root, expected_generation=expected_generation)
     marker = marker_from_key(protected, event_id, source_id, source_key)
+    if MarkerCoverage(markers).covers(marker):
+        return checkpoint
     return _append_verified_marker(root, protected, checkpoint, marker)
 
 
