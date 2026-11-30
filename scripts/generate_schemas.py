@@ -12,6 +12,7 @@ from personalcontext.contracts.event_common import (
 from personalcontext.contracts.event_temporal import EventTemporal
 from personalcontext.contracts.health import HealthResponse, ReadinessResponse
 from personalcontext.contracts.ingest_batch import ImplementedBatch
+from personalcontext.contracts.ingest_result import IngestBatchResult
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.windows.model import AppActive
@@ -29,6 +30,7 @@ def main() -> None:
         ("web-active", WebActive),
         ("app-active", AppActive),
         ("implemented-ingest-batch", ImplementedBatch),
+        ("ingest-result", IngestBatchResult),
     )
     for name, contract in contracts:
         schema = TypeAdapter(contract).json_schema()

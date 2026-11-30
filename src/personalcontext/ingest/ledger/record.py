@@ -6,16 +6,15 @@ import sqlite3
 from collections.abc import Callable
 from datetime import datetime
 from fractions import Fraction
-from typing import Literal
 
 from personalcontext.contracts.event_temporal import _instant
+from personalcontext.contracts.ingest_result import VisitResult as VisitResult  # noqa: PLC0414 - public re-export
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.windows.model import AppActive
 from personalcontext.privacy.capture_policy import CaptureRequest
 
 Event = WebVisit | WebActive | AppActive
-VisitResult = Literal["accepted", "duplicate", "conflict", "rejected"]
 _RETENTION = 90 * 86400
 _EPOCH = _instant("1970-01-01T00:00:00Z")
 

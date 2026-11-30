@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "results": {
+      "items": {
+        "enum": [
+          "accepted",
+          "duplicate",
+          "conflict",
+          "rejected"
+        ],
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Results",
+      "type": "array"
+    }
+  },
+  "required": [
+    "results"
+  ],
+  "title": "IngestBatchResult",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
