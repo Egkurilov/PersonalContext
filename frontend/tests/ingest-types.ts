@@ -24,7 +24,10 @@ const event: Visit = {
   provenance: { collector: "browser", collector_version: "1.0.0", import_id: null },
   payload: { domain: "example.org", url: "https://example.org/" },
 };
-const batch: Batch = [event];
+const media: components["schemas"]["MediaPlay"] = { ...event, kind: "media_play", granularity: "interval", quality: "measured",
+  duration_ms: 1000, ended_at: "2026-01-01T00:00:01Z", observed_at: "2026-01-01T00:00:01Z",
+  payload: { ...event.payload, foreground: true, media_id: null, author: null } };
+const batch: Batch = [event, media];
 const result: Result = { results: ["accepted", "duplicate", "conflict", "rejected"],
   codes: [null, null, "identity_conflict", "not_permitted"] };
 const header: Operation["parameters"]["header"] = { "X-Device-Id": event.device_id };

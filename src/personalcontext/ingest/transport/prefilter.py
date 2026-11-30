@@ -11,6 +11,7 @@ from personalcontext.contracts.ingest_result import ItemCode
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.deletion.gate import DeletionGate
+from personalcontext.ingest.media.model import MediaPlay
 from personalcontext.ingest.transport.body import MAX_BODY_BYTES, BodyLimitExceeded
 from personalcontext.ingest.transport.sanitize_candidate import sanitize_candidate
 from personalcontext.ingest.transport.stream import CapturePaused
@@ -53,8 +54,10 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
                 if type(value) is not dict:
                     codes[index] = "invalid_event"
                     continue
-                event: WebVisit | WebActive | AppActive | WindowsState
-                if value.get("kind") == "web_active":
+                event: WebVisit | WebActive | MediaPlay | AppActive | WindowsState
+                if value.get("kind") == "media_play":
+                    event = MediaPlay.model_validate(value)
+                elif value.get("kind") == "web_active":
                     event = WebActive.model_validate(value)
                 elif value.get("kind") == "app_active":
                     event = AppActive.model_validate(value)
@@ -104,7 +107,6 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
                 raise CapturePaused("Capture paused")
             if not policy_time_valid(latch, policy, datetime.now(UTC)):
                 raise CapturePaused("Capture paused")
-
         with latch.commit_window():
             if not latch.allows(ticket):
                 raise CapturePaused("Capture paused")

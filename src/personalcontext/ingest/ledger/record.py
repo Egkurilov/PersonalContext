@@ -10,12 +10,13 @@ from fractions import Fraction
 from personalcontext.contracts.event_temporal import _instant
 from personalcontext.contracts.ingest_result import VisitResult as VisitResult  # noqa: PLC0414 - public re-export
 from personalcontext.ingest.active.model import WebActive
+from personalcontext.ingest.media.model import MediaPlay
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.windows.model import AppActive
 from personalcontext.ingest.windows.state import WindowsState
 from personalcontext.privacy.capture_policy import CaptureRequest
 
-Event = WebVisit | WebActive | AppActive | WindowsState
+Event = WebVisit | WebActive | MediaPlay | AppActive | WindowsState
 _RETENTION = 90 * 86400
 _EPOCH = _instant("1970-01-01T00:00:00Z")
 

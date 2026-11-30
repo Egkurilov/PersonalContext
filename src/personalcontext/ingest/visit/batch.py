@@ -12,6 +12,7 @@ from personalcontext.ingest.browser.ledger.record import VisitResult
 from personalcontext.ingest.browser.ledger.record import _record_browser as _record
 from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.ingest.ledger.expiry import matches_live
+from personalcontext.ingest.media.model import MediaPlay
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.visit.parse import InvalidBatch
 from personalcontext.ingest.visit.parse import parse as _parse
@@ -40,12 +41,14 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
         raise
     if not values:
         return []
-    events: list[WebVisit | WebActive | AppActive | WindowsState | None] = []
+    events: list[WebVisit | WebActive | MediaPlay | AppActive | WindowsState | None] = []
     for value in values:
-        event: WebVisit | WebActive | AppActive | WindowsState | None
+        event: WebVisit | WebActive | MediaPlay | AppActive | WindowsState | None
         try:
             if type(value) is not dict:
                 event = None
+            elif value.get("kind") == "media_play":
+                event = MediaPlay.model_validate(value)
             elif value.get("kind") == "web_active":
                 event = WebActive.model_validate(value)
             elif value.get("kind") == "app_active":
@@ -61,7 +64,7 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
         return ["rejected"] * len(events)
     now = clock or (lambda: datetime.now(UTC))
     authorized: list[CaptureRequest] = []
-    checked: list[WebVisit | WebActive | AppActive | WindowsState] = []
+    checked: list[WebVisit | WebActive | MediaPlay | AppActive | WindowsState] = []
 
     def allowed(connection: sqlite3.Connection, request: CaptureRequest) -> bool:
         return device_policy_allows(connection, token=token, device_id=device_id, request=request,

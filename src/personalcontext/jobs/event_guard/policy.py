@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import sqlite3
 from datetime import datetime
 from typing import Literal
@@ -17,6 +18,7 @@ from personalcontext.privacy.runtime.clock import policy_time_valid
 from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.privacy.sanitizer.app import sanitize_app
 from personalcontext.privacy.sanitizer.rules import SanitizerContext
+from personalcontext.privacy.sanitizer.text import sanitize_text
 from personalcontext.privacy.sanitizer.web import sanitize_web
 
 
@@ -25,9 +27,18 @@ def _payload_allowed(kind: str, payload: str, context: SanitizerContext) -> bool
         data = json.loads(payload)
         if not isinstance(data, dict):
             return False
-        if kind in ("web_visit", "web_active"):
-            expected = {"domain", "url", "title"} | ({"foreground"} if kind == "web_active" else set())
-            if set(data) != expected or (kind == "web_active" and data["foreground"] is not True):
+        if kind in ("web_visit", "web_active", "media_play"):
+            expected = {"domain", "url", "title"} | ({"foreground"} if kind != "web_visit" else set())
+            expected |= {"media_id", "author"} if kind == "media_play" else set()
+            if set(data) != expected or (kind != "web_visit" and data["foreground"] is not True):
+                return False
+            if kind == "media_play" and any(
+                data[key] is not None and (not isinstance(data[key], str) or not data[key].strip()
+                    or sanitize_text(data[key], limit, allow_multiline=False) != data[key])
+                for key, limit in (("media_id", 128), ("author", 512))
+            ):
+                return False
+            if kind == "media_play" and data["media_id"] is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", data["media_id"]):
                 return False
             safe = sanitize_web({"url": data["url"], "title": data["title"]}, context)
             return bool(safe and safe.url == data["url"] and safe.title == data["title"]
@@ -78,7 +89,7 @@ def event_allowed(connection: sqlite3.Connection, gate: DeletionGate, latch: Cap
                 or type(received) is not int or type(expires) is not int or not received <= instant < expires
                 or type(updated) is not int or not 0 <= updated <= received or type(paused) is not int or paused != 0
                 or type(mask) is not int or not 1 <= mask <= 7 or not mask & INGEST or revoked is not None
-                or (kind, source_kind) not in (("web_visit", "browser"), ("web_active", "browser"),
+                or (kind, source_kind) not in (("web_visit", "browser"), ("web_active", "browser"), ("media_play", "browser"),
                                                ("app_active", "windows"), ("idle", "windows"), ("lock", "windows"))
                 or scope != "metadata" or job_kind != "event.normalize.v1"
                 or (phase != "running" and kind in ("idle", "lock"))

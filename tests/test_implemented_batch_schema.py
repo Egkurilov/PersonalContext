@@ -26,7 +26,8 @@ class ImplementedBatchSchemaTests(unittest.TestCase):
         device, source = str(uuid.uuid4()), str(uuid.uuid4())
         visit, active, app = synthetic_event(device, source), active_event(device, source), windows_event(device, source)
         state = app | {"kind": "idle", "payload": {}}
-        self.assertTrue(validator.is_valid([visit, active, app, state, state | {"kind": "lock"}]))
+        media = active | {"kind": "media_play", "payload": active["payload"] | {"media_id": None, "author": None}}
+        self.assertTrue(validator.is_valid([visit, active, media, app, state, state | {"kind": "lock"}]))
         self.assertTrue(validator.is_valid([visit] * MAX_BATCH_ITEMS))
         self.assertFalse(validator.is_valid([visit] * (MAX_BATCH_ITEMS + 1)))
         self.assertFalse(validator.is_valid([visit | {"kind": "note"}]))

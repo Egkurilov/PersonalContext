@@ -9,7 +9,7 @@ from personalcontext.privacy.filters.store import load_filters
 from personalcontext.privacy.policy_store import load_policy
 from personalcontext.privacy.sanitizer.rules import SanitizerContext
 
-_SOURCE_KIND = {"web_visit": "browser", "web_active": "browser", "app_active": "windows",
+_SOURCE_KIND = {"web_visit": "browser", "web_active": "browser", "media_play": "browser", "app_active": "windows",
                 "idle": "windows", "lock": "windows"}
 
 
