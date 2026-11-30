@@ -11,7 +11,7 @@ from personalcontext.ingest.deletion.store import _append_verified_locked, _load
 from personalcontext.ingest.deletion.store_guard import protected_store
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
-MAX_BATCH = 100
+MAX_BATCH = 400
 
 
 def expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, now: int) -> int:

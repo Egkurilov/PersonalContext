@@ -36,7 +36,7 @@ class RetentionBacklogTests(unittest.IsolatedAsyncioTestCase):
             first = await self.setup_journal_and_events(root)
 
             def insert(connection):
-                for index in range(100):
+                for index in range(400):
                     event = str(uuid.uuid4())
                     job = "event:" + event
                     connection.execute("INSERT INTO jobs(idempotency_key,kind,status) VALUES (?,?,'pending')",
@@ -61,10 +61,10 @@ class RetentionBacklogTests(unittest.IsolatedAsyncioTestCase):
                 with (patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", return_value=1060),
                       patch("personalcontext.ingest.deletion.automatic._wall_seconds", return_value=2059)):
                     await scheduler.start()
-                    async with asyncio.timeout(20):
+                    async with asyncio.timeout(60):
                         while await self.counts() != (1, 1):
                             await asyncio.sleep(0.05)
-                    self.assertEqual(len(load_store(root)[0]), 101)
+                    self.assertEqual(len(load_store(root)[0]), 401)
                     self.assertTrue(self.latch.is_paused())
             finally:
                 await scheduler.stop()

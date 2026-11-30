@@ -33,7 +33,7 @@ class ExpireBatchBoundTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.latch.is_paused())
             self.assertEqual(await self.counts(), (2, 2))
 
-    async def test_expiry_pass_is_limited_to_one_hundred(self):
+    async def test_expiry_pass_is_limited_to_four_hundred(self):
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
             root = Path(directory) / "journal"
             first = await self.setup_journal_and_events(root)
@@ -44,7 +44,7 @@ class ExpireBatchBoundTests(unittest.IsolatedAsyncioTestCase):
                 fields = ",".join(columns)
                 select = ",".join("?" if name in ("event_id", "source_event_key", "job_key") else name
                                   for name in columns)
-                for index in range(99):
+                for index in range(399):
                     event_id = str(uuid.uuid4())
                     key = "event:" + event_id
                     connection.execute("INSERT INTO jobs(idempotency_key,kind,status) VALUES (?,'event.normalize.v1','pending')",
@@ -55,8 +55,8 @@ class ExpireBatchBoundTests(unittest.IsolatedAsyncioTestCase):
                                        (*values, first["event_id"]))
 
             await self.writer.submit(create_synthetic_rows)
-            self.assertEqual(await self.counts(), (101, 101))
-            self.assertEqual(await self.writer.submit(partial(expire_batch, root=root, latch=self.latch, now=2000)), 100)
-            self.assertEqual((await self.counts(), len(load_store(root)[0])), ((1, 1), 100))
+            self.assertEqual(await self.counts(), (401, 401))
+            self.assertEqual(await self.writer.submit(partial(expire_batch, root=root, latch=self.latch, now=2000)), 400)
+            self.assertEqual((await self.counts(), len(load_store(root)[0])), ((1, 1), 400))
             self.assertEqual(await self.writer.submit(partial(expire_batch, root=root, latch=self.latch, now=2000)), 1)
-            self.assertEqual((await self.counts(), len(load_store(root)[0])), ((0, 0), 101))
+            self.assertEqual((await self.counts(), len(load_store(root)[0])), ((0, 0), 401))
