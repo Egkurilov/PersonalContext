@@ -1,9 +1,10 @@
 import { sendIngestBatch } from "../frontend/src/ingestClient.ts";
+import { IngestError } from "../frontend/src/ingestClientError.ts";
 import http from "node:http";
 
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
-const { port, device, token, event } = JSON.parse(input);
+const { port, device, token, event, expectError } = JSON.parse(input);
 globalThis.fetch = (path, options) => new Promise((resolve, reject) => {
   const request = http.request({ host: "127.0.0.1", port, path, method: options.method,
     headers: { ...options.headers, Host: "127.0.0.1:17890" }, signal: options.signal }, (response) => {
@@ -17,5 +18,12 @@ globalThis.fetch = (path, options) => new Promise((resolve, reject) => {
   request.on("error", reject);
   request.end(options.body);
 });
-const result = await sendIngestBatch(device, token, [event]);
-process.stdout.write(JSON.stringify(result));
+try {
+  const result = await sendIngestBatch(device, token, [event]);
+  if (expectError) throw new Error("Expected synthetic failure");
+  process.stdout.write(JSON.stringify(result));
+} catch (error) {
+  if (!expectError || !(error instanceof IngestError)) throw error;
+  process.stdout.write(JSON.stringify({ kind: error.kind, delivery: error.delivery,
+                                        status: error.status, retryAfter: error.retryAfter }));
+}

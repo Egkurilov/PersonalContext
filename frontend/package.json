@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs && npm run test:ingest-types",
     "generate:ingest": "openapi-typescript ../schemas/ingest-openapi.v1.json --default-non-nullable false -o ../build/contracts/ingest.d.ts",
-    "test:ingest-types": "npm run generate:ingest && tsc --noEmit --skipLibCheck --strict --moduleResolution bundler --module esnext --target es2022 tests/ingest-types.ts"
+    "test:ingest-types": "npm run generate:ingest && tsc --noEmit --allowImportingTsExtensions --skipLibCheck --strict --moduleResolution bundler --module esnext --target es2022 tests/ingest-types.ts"
   },
   "dependencies": {
     "react": "19.2.0",

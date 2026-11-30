@@ -1,4 +1,5 @@
 import type { paths } from "../../build/contracts/ingest";
+import { IngestError, ingestResponseError } from "./ingestClientError.ts";
 
 type Operation = paths["/api/v1/ingest/batch"]["post"];
 export type IngestBatch = Operation["requestBody"]["content"]["application/json"];
@@ -49,6 +50,9 @@ function validateResult(value: unknown, count: number): IngestResult {
 
 export async function sendIngestBatch(device: string, token: string, events: IngestBatch,
                                       signal?: AbortSignal): Promise<IngestResult> {
+  let sent = false, received = false;
+  let timeout: AbortSignal | undefined;
+  let responseError: IngestError | undefined;
   try {
     signal?.throwIfAborted();
     if (!devicePattern.test(device) || !tokenPattern.test(token) || !Array.isArray(events)
@@ -58,14 +62,25 @@ export async function sendIngestBatch(device: string, token: string, events: Ing
     const body = JSON.stringify(events);
     const count = events.length;
     if (new TextEncoder().encode(body).byteLength > limit) throw new Error();
-    const timeout = AbortSignal.timeout(15000);
+    timeout = AbortSignal.timeout(15000);
+    sent = true;
     const response = await fetch("/api/v1/ingest/batch", {
       method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Device-Id": device },
       body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
+    received = true;
+    if (response.status !== 200) {
+      responseError = ingestResponseError(response);
+      try { void response.body?.cancel().catch(() => undefined); } catch { /* discard error body */ }
+      throw responseError;
+    }
     return validateResult(await readResponse(response), count);
-  } catch {
-    throw new Error("ingest unavailable");
+  } catch (error) {
+    if (error === responseError && responseError !== undefined) throw responseError;
+    if (signal?.aborted) throw new IngestError("cancelled", sent ? "unknown" : "not_sent");
+    if (!sent) throw new IngestError("invalid", "not_sent");
+    if (!received || timeout?.aborted) throw new IngestError("retryable", "unknown");
+    throw new IngestError("protocol", "unknown", 200);
   }
 }

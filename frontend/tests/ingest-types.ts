@@ -1,4 +1,5 @@
 import type { components, paths } from "../../build/contracts/ingest";
+import type { IngestError, RetryAfter } from "../src/ingestClientError";
 
 type Operation = paths["/api/v1/ingest/batch"]["post"];
 type Batch = Operation["requestBody"]["content"]["application/json"];
@@ -31,6 +32,10 @@ const batch: Batch = [event, media];
 const result: Result = { results: ["accepted", "duplicate", "conflict", "rejected"],
   codes: [null, null, "identity_conflict", "not_permitted"] };
 const header: Operation["parameters"]["header"] = { "X-Device-Id": event.device_id };
+const retryHint: RetryAfter = { kind: "delay", seconds: 1 };
+const errorKind: IngestError["kind"] = "retryable";
+// @ts-expect-error a retry hint cannot contain untrusted server text
+const unsafeHint: RetryAfter = { kind: "delay", seconds: "synthetic" };
 // @ts-expect-error unknown result is not part of the wire contract
 const badResult: Result = { results: ["accepted_by_guess"], codes: [null] };
 // @ts-expect-error response codes are bounded and contain no payloads
@@ -39,4 +44,4 @@ const badCode: Result = { results: ["rejected"], codes: ["unknown_code"] };
 const badEvent: Batch = [{ ...event, kind: "unknown" }];
 // @ts-expect-error device binding is required
 const badHeader: Operation["parameters"]["header"] = {};
-void [batch, result, header, badResult, badCode, badEvent, badHeader];
+void [batch, result, header, retryHint, errorKind, unsafeHint, badResult, badCode, badEvent, badHeader];

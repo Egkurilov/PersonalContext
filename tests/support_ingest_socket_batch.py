@@ -7,9 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
 import httpx
+from support_ingest_socket_overload import check_node_overload
 
 
-def check_hundred_retries(test, port, path, device, event):
+def check_hundred_retries(test, port, path, device, event, app, enrolled):
+    check_node_overload(test, app, port, enrolled, event)
     events = [event | {"event_id": str(uuid.uuid4()), "source_event_key": f"socket-batch-{index}"}
               for index in range(100)]
     barrier = threading.Barrier(2, timeout=15)

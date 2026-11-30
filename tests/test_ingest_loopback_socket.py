@@ -109,7 +109,7 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             response = client.post("/api/v1/ingest/batch", json=[event], headers=device)
             self.assertEqual(response.json()["results"], ["duplicate"])
             self.assertNotIn("synthetic-pass", response.text)
-            check_hundred_retries(self, port, path, device, event)
+            check_hundred_retries(self, port, path, device, event, app, first)
             check_denial_and_expiry(self, app, client, owner, source, device, event, classified)
             self.assertEqual(client.post(f"/api/v1/devices/{first['device_id']}/revoke", headers=owner).status_code, 204)
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).status_code, 401)
