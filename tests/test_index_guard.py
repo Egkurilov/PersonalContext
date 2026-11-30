@@ -2,10 +2,15 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 class IndexGuardTests(unittest.TestCase):
     def setUp(self):
+        # A fixture repository must not inherit the host's command-line Git config.
+        git_config = patch.dict("os.environ", {"GIT_CONFIG_COUNT": "0"})
+        git_config.start()
+        self.addCleanup(git_config.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
