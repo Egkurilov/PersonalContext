@@ -13,7 +13,7 @@ from test_web_visit_ledger import synthetic_event
 
 from personalcontext.auth.owner_sessions import revoke_session
 from personalcontext.ingest.deletion.store import append_identity
-from personalcontext.jobs.status_counts import count_unmarked
+from personalcontext.jobs.status_counts import finish_snapshot
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows journal protection is required")
@@ -89,12 +89,12 @@ class TombstonedJobStatusTests(unittest.TestCase):
 
         self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, setup_event))
 
-        def revoke_before_read(connection, token, instant, gate):
+        def revoke_before_read(connection, token, instant, gate, snapshot):
             self.assertTrue(revoke_session(connection, token))
             connection.commit()
-            return count_unmarked(connection, token, instant, gate)
+            return finish_snapshot(connection, token, instant, gate, snapshot)
 
-        with patch("personalcontext.jobs.status_http.count_unmarked", side_effect=revoke_before_read):
+        with patch("personalcontext.jobs.status_http.finish_snapshot", side_effect=revoke_before_read):
             response = self.client.get("/api/v1/jobs/status")
         self.assertEqual(response.status_code, 401)
         self.assertNotIn("pending", response.text)

@@ -7,10 +7,12 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
+from personalcontext.ingest.deletion.checkpoint import Checkpoint
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import deletion_marker
 from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
+from personalcontext.ingest.deletion.view import DeletionView
 from personalcontext.ingest.ledger.record import Event
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
@@ -22,6 +24,7 @@ class DeletionGate:
         self._events: frozenset[bytes] = frozenset()
         self._sources: frozenset[bytes] = frozenset()
         self._generation: str | None = None
+        self._checkpoint: Checkpoint | None = None
 
     @contextmanager
     def hold(self) -> Iterator[None]:
@@ -31,6 +34,7 @@ class DeletionGate:
                 protected, _, markers, checkpoint = _load_locked(self.root, persist_recovery=False)
                 self._key = _open_key(protected)
                 self._generation = checkpoint.generation.hex()
+                self._checkpoint = checkpoint
                 self._events = frozenset(marker.event_mac for marker in markers)
                 self._sources = frozenset(marker.source_mac for marker in markers)
             except Exception:  # noqa: BLE001 - fail closed without storage or identity details
@@ -41,6 +45,7 @@ class DeletionGate:
             finally:
                 self._key = None
                 self._generation = None
+                self._checkpoint = None
                 self._events = self._sources = frozenset()
 
     def require_binding(self, connection: sqlite3.Connection) -> None:
@@ -57,6 +62,12 @@ class DeletionGate:
 
     def blocks(self, event: Event) -> bool:
         return self.blocks_identity(event.event_id, event.source_id, event.source_event_key)
+
+    def snapshot(self) -> DeletionView:
+        if self._key is None or self._checkpoint is None:
+            self.latch.pause()
+            raise RuntimeError("Deletion journal unavailable")
+        return DeletionView(self._checkpoint, self._key, self._events, self._sources)
 
     def has_markers(self) -> bool:
         if self._key is None:

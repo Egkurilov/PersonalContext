@@ -1,7 +1,9 @@
 """Owner-only aggregate queue status without job identities or content."""
 
+import asyncio
 import sqlite3
 import time
+from typing import Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
@@ -11,8 +13,9 @@ from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.jobs.status_counts import (
     STATES,
     authorize_and_empty,
-    count_unmarked,
+    finish_snapshot,
 )
+from personalcontext.jobs.status_snapshot import scan
 
 router = APIRouter(prefix="/api/v1/jobs")
 
@@ -29,8 +32,14 @@ async def status(request: Request) -> Response:
         if not authorized:
             return error(401, "unauthorized")
         gate = DeletionGate(request.app.state.deletion_root, request.app.state.capture_latch)
-        counts = (dict.fromkeys(STATES, 0) if empty else
-                  await writer.submit(lambda c: count_unmarked(c, token, int(time.time()), gate)))
+        counts: dict[str, int] | Literal["expired"] | None
+        if empty:
+            counts = dict.fromkeys(STATES, 0)
+        else:
+            snapshot = await asyncio.to_thread(scan, writer.path, token, int(time.time()), gate)
+            if snapshot is None:
+                return error(401, "unauthorized")
+            counts = await writer.submit(lambda c: finish_snapshot(c, token, int(time.time()), gate, snapshot))
     except (sqlite3.Error, RuntimeError, ValueError):
         return error(503, "unavailable")
     if counts is None:
