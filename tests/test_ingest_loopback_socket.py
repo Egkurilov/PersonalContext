@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 import test_ingest_transport_enabled as fixture
 import uvicorn
+from support_ingest_socket_batch import check_hundred_retries
 from support_ingest_socket_policy import check_denial_and_expiry
 from test_sources_http import CANDIDATE, ORIGIN
 from test_web_visit_ledger import synthetic_event
@@ -108,11 +109,12 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             response = client.post("/api/v1/ingest/batch", json=[event], headers=device)
             self.assertEqual(response.json()["results"], ["duplicate"])
             self.assertNotIn("synthetic-pass", response.text)
+            check_hundred_retries(self, port, path, device, event)
             check_denial_and_expiry(self, app, client, owner, source, device, event, classified)
             self.assertEqual(client.post(f"/api/v1/devices/{first['device_id']}/revoke", headers=owner).status_code, 204)
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).status_code, 401)
         with closing(sqlite3.connect(path)) as connection:
             rows = connection.execute("SELECT payload_json FROM events").fetchall()
-            self.assertEqual(len(rows), 1)
+            self.assertEqual(len(rows), 101)
             self.assertEqual(json.loads(rows[0][0])["url"], "https://example.org/article")
-            self.assertEqual(connection.execute("SELECT count(*) FROM jobs").fetchone()[0], 1)
+            self.assertEqual(connection.execute("SELECT count(*) FROM jobs").fetchone()[0], 101)
