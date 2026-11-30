@@ -5,9 +5,11 @@ import sqlite3
 from personalcontext.auth.owner_sessions import session_active
 from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.jobs.status_clock import observe_status_time
+from personalcontext.jobs.status_visibility import load_visibility
 
 STATES = ("pending", "running", "done", "failed")
 _ELIGIBLE = (" FROM jobs j JOIN events e ON e.job_key=j.idempotency_key "
+             "LEFT JOIN sources s ON s.source_id=e.source_id AND s.device_id=e.device_id "
              "WHERE j.kind='event.normalize.v1' AND e.expires_at>? "
              "AND j.status IN ('pending','running','done','failed')")
 
@@ -32,14 +34,13 @@ def count_unmarked(connection: sqlite3.Connection, token: object, now: int,
             return None
         gate.require_binding(connection)
         observe_status_time(connection, now)
+        visibility = load_visibility(connection)
         counts = dict.fromkeys(STATES, 0)
-        if not gate.has_markers():
-            rows = connection.execute("SELECT j.status,count(*)" + _ELIGIBLE + " GROUP BY j.status", (now,))
-            for state, count in rows:
-                counts[state] = count
-            return counts
-        rows = connection.execute("SELECT e.event_id,e.source_id,e.source_event_key,j.status" + _ELIGIBLE, (now,))
-        for event_id, source_id, source_key, state in rows:
-            if not gate.blocks_identity(event_id, source_id, source_key):
+        markers = gate.has_markers()
+        rows = connection.execute("SELECT e.event_id,e.source_id,e.source_event_key,e.kind,s.kind,e.payload_json,j.status"
+                                  + _ELIGIBLE, (now,))
+        for event_id, source_id, source_key, kind, source_kind, payload, state in rows:
+            if (visibility.allows(source_id, kind, source_kind, payload)
+                    and (not markers or not gate.blocks_identity(event_id, source_id, source_key))):
                 counts[state] += 1
         return counts
