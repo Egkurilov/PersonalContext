@@ -39,7 +39,7 @@ class DeletionAuditAtomicTests(unittest.IsolatedAsyncioTestCase):
             self.event = synthetic_event(self.devices[0].device_id, self.source)
             self.assertEqual(await self.submit(), "accepted")
             operation = partial(delete_one, root=root, latch=self.latch, token=self.owner.token,
-                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017)
+                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017, clock=lambda: 1017)
             with (patch("personalcontext.ingest.deletion.reconcile.record_audit", side_effect=sqlite3.DatabaseError),
                   self.assertRaises(sqlite3.DatabaseError)):
                 await self.writer.submit(operation)

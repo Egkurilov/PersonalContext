@@ -41,7 +41,7 @@ class ForeignDeletionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.submit(), "accepted")
             before = load_store(foreign)
             operation = partial(delete_one, root=foreign, latch=self.latch, token=self.owner.token,
-                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017)
+                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017, clock=lambda: 1017)
             with self.assertRaises(ValueError):
                 await self.writer.submit(operation)
             self.assertEqual(load_store(foreign), before)

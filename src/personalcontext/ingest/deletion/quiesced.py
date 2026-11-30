@@ -38,4 +38,4 @@ async def delete_quiesced(scheduler: Scheduler, latch: CaptureLatch, *, root: Pa
     if not await asyncio.to_thread(latch.drain, timeout) or not await scheduler.quiesce(timeout=timeout):
         return False
     return await scheduler.writer.submit(lambda connection: delete_one(
-        connection, root=root, latch=latch, token=token, csrf=csrf, event_id=event_id, now=now()))
+        connection, root=root, latch=latch, token=token, csrf=csrf, event_id=event_id, now=now(), clock=now))

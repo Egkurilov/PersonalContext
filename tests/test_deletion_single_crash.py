@@ -32,7 +32,7 @@ db.execute('PRAGMA foreign_keys=ON')
 db.execute('PRAGMA synchronous=FULL')
 with patch('personalcontext.ingest.deletion.delete_one._reconcile_locked', side_effect=lambda *a,**k: os._exit(23)):
     delete_one(db,root=Path(data['root']),latch=CaptureLatch(),token=data['token'],csrf=data['csrf'],
-               event_id=data['event_id'],now=1017)
+               event_id=data['event_id'],now=1017, clock=lambda: 1017)
 """
 
 

@@ -58,7 +58,7 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
                     raise ValueError("Deletion reconciliation unavailable")
                 remove.append((event_id, job_key))
         content = content_removals(connection, key, event_macs, source_macs) if revision == [("0021",)] else []
-        if content and connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
+        if (remove or content) and connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
             raise ValueError("Deletion reconciliation unavailable")
         for event_id in content:
             if connection.execute("DELETE FROM contents WHERE event_id=?", (event_id,)).rowcount != 1:

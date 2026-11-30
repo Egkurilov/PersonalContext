@@ -43,7 +43,7 @@ class DeleteOneTests(unittest.IsolatedAsyncioTestCase):
             self.event = synthetic_event(self.devices[0].device_id, self.source)
             self.assertEqual(await self.submit(), "accepted")
             operation = partial(delete_one, root=root, latch=self.latch, token=self.owner.token,
-                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017)
+                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017, clock=lambda: 1017)
             self.assertTrue(await self.writer.submit(operation))
             self.assertTrue(self.latch.is_paused())
             self.assertEqual(await self.counts(), (0, 0))
@@ -74,12 +74,12 @@ class DeleteOneTests(unittest.IsolatedAsyncioTestCase):
             self.event = synthetic_event(self.devices[0].device_id, self.source)
             self.assertEqual(await self.submit(), "accepted")
             operation = partial(delete_one, root=root, latch=self.latch, token=self.owner.token,
-                                csrf="invalid", event_id=self.event["event_id"], now=1017)
+                                csrf="invalid", event_id=self.event["event_id"], now=1017, clock=lambda: 1017)
             self.assertFalse(await self.writer.submit(operation))
             self.assertFalse(self.latch.is_paused())
             await self.writer.submit(lambda c: c.execute("UPDATE jobs SET status='running'"))
             operation = partial(delete_one, root=root, latch=self.latch, token=self.owner.token,
-                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017)
+                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017, clock=lambda: 1017)
             self.assertFalse(await self.writer.submit(operation))
             self.assertEqual((await self.counts(), len(load_store(root)[0])), ((1, 1), 0))
 
@@ -97,7 +97,7 @@ class DeleteOneTests(unittest.IsolatedAsyncioTestCase):
             self.event = synthetic_event(self.devices[0].device_id, self.source)
             self.assertEqual(await self.submit(), "accepted")
             operation = partial(delete_one, root=root, latch=self.latch, token=self.owner.token,
-                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017)
+                                csrf=self.owner.csrf, event_id=self.event["event_id"], now=1017, clock=lambda: 1017)
             with (patch("personalcontext.ingest.deletion.delete_one._reconcile_locked", side_effect=OSError("synthetic")),
                   self.assertRaises(OSError)):
                 await self.writer.submit(operation)
