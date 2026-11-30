@@ -66,7 +66,7 @@ def main():
                         with opener.open(ORIGIN + "/readyz", timeout=1) as response:
                             if response.status == 200:
                                 break
-                    except URLError:
+                    except (URLError, TimeoutError):
                         time.sleep(0.25)
                 with post("/api/v1/auth/bootstrap", {"code": code, "password": CANDIDATE}) as response:
                     assert response.status == 204

@@ -30,7 +30,7 @@ def main():
                     with urlopen("http://127.0.0.1:17890/readyz", timeout=1) as response:
                         if response.status == 200:
                             break
-                except URLError:
+                except (URLError, TimeoutError):
                     time.sleep(0.25)
             with socket.create_connection(("127.0.0.1", 17890), timeout=5) as invalid:
                 invalid.sendall(b"not an HTTP request\r\n\r\n")

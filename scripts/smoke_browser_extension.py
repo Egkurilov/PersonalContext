@@ -78,7 +78,7 @@ def main() -> None:
                 try:
                     with opener.open(BASE + "/readyz", timeout=1):
                         break
-                except URLError:
+                except (URLError, TimeoutError):
                     time.sleep(0.2)
             def post(path: str, body: dict[str, str], csrf: str = ""):
                 headers = {"Origin": BASE, "Content-Type": "application/json", "X-CSRF-Token": csrf}
