@@ -31,8 +31,8 @@ class RetryAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.retry())
         self.assertIsNone(await self.retry())
         rows = await self.records()
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0][:4], ("job_retry", "owner", "success", 1017))
+        self.assertEqual([row[:4] for row in rows], [("job_retry", "owner", "success", 1017),
+                                                      ("job_retry", "anonymous", "denied", 1017)])
         self.assertNotIn(self.event["event_id"], repr(rows))
         self.assertNotIn(self.source, repr(rows))
         self.assertNotIn("example.org", repr(rows))
@@ -54,4 +54,4 @@ class RetryAuditTests(unittest.IsolatedAsyncioTestCase):
         moments = iter((1017, 1018))
         self.assertIsNone(await self.retry(clock=lambda: datetime.fromtimestamp(next(moments), UTC)))
         self.assertEqual(await self.job(), ("failed", 5, None, None))
-        self.assertEqual(await self.records(), [])
+        self.assertEqual([row[:4] for row in await self.records()], [("job_retry", "anonymous", "denied", 1018)])

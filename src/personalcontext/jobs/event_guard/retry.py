@@ -3,10 +3,12 @@
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 from personalcontext.audit.record import record_audit
+from personalcontext.audit.retry_denial import record_retry_denial
 from personalcontext.auth.owner_sessions import authorize_mutation
 from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.jobs.capture_commit import submit_capture
@@ -20,15 +22,30 @@ async def retry_failed_event(writer: Writer, latch: CaptureLatch, event_id: str,
                              context: SanitizerContext, *, root: Path,
                              clock: Callable[[], datetime] | None = None) -> bool | None:
     """Caller must supply independently trusted context; no classifier is installed here."""
+    now = clock or (lambda: datetime.now(UTC))
+    observed: int | None = None
+
+    async def denied() -> None:
+        nonlocal observed
+        if observed is None:
+            try:
+                instant = now()
+                if isinstance(instant, datetime) and instant.tzinfo is not None and instant.utcoffset() is not None:
+                    observed = int(instant.timestamp())
+            except (ValueError, TypeError, OverflowError, OSError, StopIteration):
+                pass
+        if observed is not None and 0 <= observed <= 2**53 - 1:
+            await writer.submit(partial(record_retry_denial, now=observed))
+
     if not isinstance(event_id, str) or len(event_id) != 36 or not valid_context(context):
+        await denied()
         return None
     gate = DeletionGate(root, latch)
-    now = clock or (lambda: datetime.now(UTC))
     phase: Literal["failed", "pending"] = "failed"
     audit_time: int | None = None
 
     def validate(connection: sqlite3.Connection) -> bool:
-        nonlocal audit_time
+        nonlocal audit_time, observed
         instant = now()
         try:
             if not isinstance(instant, datetime) or instant.tzinfo is None or instant.utcoffset() is None:
@@ -36,6 +53,7 @@ async def retry_failed_event(writer: Writer, latch: CaptureLatch, event_id: str,
             seconds = int(instant.timestamp())
         except (ValueError, TypeError, OverflowError, OSError):
             return False
+        observed = seconds
         allowed = (authorize_mutation(connection, owner, csrf, seconds)
                    and event_allowed(connection, gate, latch, event_id, None, context, instant, phase=phase))
         if allowed and phase == "failed":
@@ -55,4 +73,7 @@ async def retry_failed_event(writer: Writer, latch: CaptureLatch, event_id: str,
         phase = "pending"
         return True
 
-    return await submit_capture(writer, latch, requeue, validate, guard=gate.hold)
+    result = await submit_capture(writer, latch, requeue, validate, guard=gate.hold)
+    if result is None:
+        await denied()
+    return result
