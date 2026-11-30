@@ -105,6 +105,11 @@ def _append_verified_locked(root: Path, protected: bytes, checkpoint: Checkpoint
                             source_id: object, source_key: object) -> Checkpoint:
     """Append using a checkpoint verified under the same uninterrupted store lock."""
     marker = marker_from_key(protected, event_id, source_id, source_key)
+    return _append_verified_marker(root, protected, checkpoint, marker)
+
+
+def _append_verified_marker(root: Path, protected: bytes, checkpoint: Checkpoint, marker: DeletionMarker) -> Checkpoint:
+    """Append an authenticated marker under the caller's existing store lock."""
     record, updated = prepare_protected_record(protected, checkpoint, marker)
     with (root / "journal.bin").open("ab") as output:
         output.write(record)
