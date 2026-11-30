@@ -15,6 +15,7 @@ class CaptureLatch:
         self._generation = 0
         self._draining = False
         self._recovery_token: int | None = None
+        self._completed_recovery: int | None = None
         self._clock_wall: float | None = None
         self._clock_mono: float | None = None
         self._clock_high: float | None = None
@@ -65,7 +66,13 @@ class CaptureLatch:
             if type(token) is not int or self._recovery_token is None or token != self._recovery_token:
                 return False
             self._recovery_token = None
+            self._completed_recovery = token
             return True
+
+    def recovery_ready(self, generation: int) -> bool:
+        with self._lock:
+            return (type(generation) is int and self._paused and not self._draining and self._recovery_token is None
+                    and self._generation == generation == self._completed_recovery)
 
     def generation(self) -> int:
         with self._lock:

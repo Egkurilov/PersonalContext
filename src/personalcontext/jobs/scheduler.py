@@ -5,7 +5,9 @@ from pathlib import Path
 
 from personalcontext.jobs import repository
 from personalcontext.jobs.maintenance import PeriodicMaintenance
+from personalcontext.jobs.quiesce import quiesce_scheduler
 from personalcontext.jobs.writer import Writer
+from personalcontext.privacy.runtime.latch import CaptureLatch
 
 _HANDLER_TIMEOUT = 30
 _STOP_TIMEOUT = 5
@@ -15,7 +17,8 @@ _CANCEL_DRAIN_TIMEOUT = 1
 class Scheduler:
     def __init__(self, path: Path, handlers: dict[str, Callable[[str], Awaitable[None]]], poll_interval: float = 1.0,
                  *, on_storage_failure: Callable[[], None] | None = None,
-                 leased_handlers: dict[str, Callable[[str, str], Awaitable[bool]]] | None = None) -> None:
+                 leased_handlers: dict[str, Callable[[str, str], Awaitable[bool]]] | None = None,
+                 capture_latch: CaptureLatch | None = None) -> None:
         if handlers.keys() & (leased_handlers or {}).keys():
             raise ValueError("Duplicate job handler")
         self.writer = Writer(path, on_storage_failure=on_storage_failure)
@@ -26,7 +29,9 @@ class Scheduler:
         self.stopping = asyncio.Event()
         self.task: asyncio.Task[None] | None = None
         self._active: asyncio.Future[bool] | None = None
-        self._quiescing = False
+        self._quiescing = self._shutdown = False
+        self._quiesce_latch: CaptureLatch | None = None
+        self._capture_latch = capture_latch
         self.maintenance: PeriodicMaintenance | None = None
 
     async def start(self) -> None:
@@ -86,25 +91,12 @@ class Scheduler:
         await self.handlers[kind](key)
         return True
 
-    async def quiesce(self, *, timeout: float = 5) -> bool:
+    async def quiesce(self, *, timeout: float = 5, latch: CaptureLatch | None = None) -> bool:
         """Stop claims and wait for the active coroutine without cancelling it."""
-        if type(timeout) not in (int, float) or not 0 < timeout <= 30:
-            raise ValueError("Invalid quiescence timeout")
-        if not self._quiescing:
-            self._quiescing = True
-            self.stopping.set()
-        deadline = asyncio.timeout(timeout)
-        try:
-            async with deadline:
-                if self.task is not None:
-                    await asyncio.shield(self.task)
-                return not await self.writer.submit(repository.has_running)
-        except TimeoutError:
-            if not deadline.expired():
-                raise
-            return False
+        return await quiesce_scheduler(self, timeout=timeout, latch=latch)
 
     async def stop(self) -> None:
+        self._shutdown = True
         self.stopping.set()
         if self.task is not None:
             try:

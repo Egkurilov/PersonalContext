@@ -38,7 +38,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
         if demo:
             app.state.demo_response = seed_demo(database_path)
         fail_closed = failure_callback(app, app.state.capture_latch)
-        scheduler = Scheduler(database_path, {}, on_storage_failure=fail_closed)
+        scheduler = Scheduler(database_path, {}, on_storage_failure=fail_closed, capture_latch=app.state.capture_latch)
         scheduler.maintenance = PeriodicMaintenance(partial(run_automatic_expiry, scheduler.writer,
             root=deletion_root or database_path.parent / "deletion", latch=app.state.capture_latch), interval=60, retry_interval=1)
         executor = PasswordExecutor()

@@ -38,7 +38,7 @@ class DeletionQuiescedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.submit(), "accepted")
         await self.writer.close()
         self.scheduler = Scheduler(self.path, {"event.normalize.v1": handler}, poll_interval=0.01,
-                                   on_storage_failure=self.latch.pause)
+                                   on_storage_failure=self.latch.pause, capture_latch=self.latch)
         self.writer = self.scheduler.writer
         await self.scheduler.start()
 
@@ -71,6 +71,8 @@ class DeletionQuiescedTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(finished.is_set())
             self.assertTrue(self.latch.is_paused())
             self.assertEqual((await self.counts(), len(load_store(root)[0])), ((0, 0), 1))
+            self.assertFalse(self.scheduler.stopping.is_set())
+            self.assertFalse(self.scheduler.task.done())
 
     async def test_awaited_thread_blocks_deletion_and_preserves_marker(self):
         from test_tls_file_acl import protect_fixture
@@ -101,7 +103,7 @@ class DeletionQuiescedTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await self.counts(), len(load_store(root)[0])), ((1, 1), 0))
             finally:
                 release.set()
-            self.assertTrue(await self.scheduler.quiesce(timeout=2))
+            self.assertTrue(await self.scheduler.quiesce(timeout=2, latch=self.latch))
             self.assertTrue(finished.is_set())
             self.assertTrue(await delete_quiesced(self.scheduler, self.latch, root=root, token=self.owner.token,
                 csrf=self.owner.csrf, event_id=self.event["event_id"], clock=lambda: 1017))

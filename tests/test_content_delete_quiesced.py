@@ -60,6 +60,8 @@ class ContentDeleteQuiescedTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.writer.submit(lambda db: db.execute("SELECT count(*) FROM contents").fetchone()), (0,))
                 self.assertEqual(len(load_store(root)[0]), 1)
                 self.assertTrue(self.latch.is_paused())
+                self.assertFalse(self.scheduler.stopping.is_set())
+                self.assertFalse(self.scheduler.task.done())
             finally:
                 release.set()
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from personalcontext.auth.owner_snapshot import authorize_snapshot
 from personalcontext.ingest.deletion.delete_one import delete_one
+from personalcontext.jobs.resume_quiesced import resume_quiesced
 from personalcontext.jobs.scheduler import Scheduler
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
@@ -35,7 +36,12 @@ async def delete_quiesced(scheduler: Scheduler, latch: CaptureLatch, *, root: Pa
     if not allowed:
         return False
     latch.require_recovery()
-    if not await asyncio.to_thread(latch.drain, timeout) or not await scheduler.quiesce(timeout=timeout):
+    if not await asyncio.to_thread(latch.drain, timeout) or not await scheduler.quiesce(timeout=timeout, latch=latch):
         return False
-    return await scheduler.writer.submit(lambda connection: delete_one(
+    deleted = await scheduler.writer.submit(lambda connection: delete_one(
         connection, root=root, latch=latch, token=token, csrf=csrf, event_id=event_id, now=now(), clock=now))
+    if not deleted:
+        return False
+    if not await resume_quiesced(scheduler, latch, latch.generation()):
+        raise RuntimeError("Scheduler recovery unavailable")
+    return True
