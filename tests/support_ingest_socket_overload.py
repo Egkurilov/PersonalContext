@@ -6,6 +6,8 @@ import subprocess
 import threading
 from unittest.mock import patch
 
+from support_ingest_socket_retry import check_node_auto_retry
+
 
 def wait_for_idle(app):
     scheduler, waiting = app.state.scheduler, threading.Event()
@@ -65,3 +67,4 @@ def check_node_overload(test, app, port, device, event):
                           capture_output=True, text=True, timeout=15, check=False)
     test.assertEqual(node.returncode, 0, node.stderr)
     test.assertEqual(json.loads(node.stdout), {"results": ["duplicate"], "codes": [None]})
+    check_node_auto_retry(test, app, port, device, event)
