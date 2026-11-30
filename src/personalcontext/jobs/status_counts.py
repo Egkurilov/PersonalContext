@@ -21,6 +21,7 @@ def authorize_and_empty(connection: sqlite3.Connection, token: object, now: int)
         return False, False
     if connection.execute("SELECT 1" + _ELIGIBLE + " LIMIT 1", (now,)).fetchone() is not None:
         return True, False
+    load_visibility(connection)
     observe_status_time(connection, now)
     return True, True
 
