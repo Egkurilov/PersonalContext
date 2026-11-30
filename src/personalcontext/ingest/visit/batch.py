@@ -32,7 +32,7 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
                              context: SanitizerContext, *, origin: object = None,
                              clock: Callable[[], datetime] | None = None,
                              _deletion_gate: DeletionGate | None = None,
-                             _capture_ticket: int | None = None) -> list[VisitResult]:
+                             _capture_ticket: int | None = None, _reject_overload: bool = False) -> list[VisitResult]:
     """Commit the batch atomically; no result is returned before durable commit."""
     try:
         values = _parse(raw)
@@ -112,5 +112,5 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
 
     result = await submit_capture(writer, latch, execute, validate,
                                   guard=_deletion_gate.hold if _deletion_gate is not None else None,
-                                  expected_ticket=_capture_ticket)
+                                  expected_ticket=_capture_ticket, _reject_overload=_reject_overload)
     return result if result is not None else ["rejected"] * len(events)

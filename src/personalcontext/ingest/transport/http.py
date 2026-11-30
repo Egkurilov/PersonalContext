@@ -22,6 +22,7 @@ from personalcontext.ingest.transport.body import BodyLimitExceeded
 from personalcontext.ingest.transport.prefilter import prepare_authorized
 from personalcontext.ingest.transport.stream import CapturePaused, read_active_body
 from personalcontext.ingest.visit.parse import InvalidBatch, parse
+from personalcontext.jobs.queue_admission import WriterOverloaded
 from personalcontext.privacy.policy_store import load_policy
 from personalcontext.privacy.runtime.clock import policy_time_valid
 
@@ -41,7 +42,7 @@ async def ingest_batch(request: Request) -> Response:
     origin = request.scope.get("personalcontext.extension_origin")
     writer, latch = request.app.state.scheduler.writer, request.app.state.capture_latch
     try:
-        authorized = await writer.submit(lambda c: authorize_device(c, token, device_id, INGEST, origin))
+        authorized = await writer.submit_rejectable(lambda c: authorize_device(c, token, device_id, INGEST, origin))
         if not authorized:
             return error(401, "unauthorized")
         def policy_ready(connection: sqlite3.Connection) -> str:
@@ -52,7 +53,7 @@ async def ingest_batch(request: Request) -> Response:
                 return "paused"
             return "ok"
 
-        state = await writer.submit(policy_ready)
+        state = await writer.submit_rejectable(policy_ready)
         if state != "ok":
             latch.pause()
             await asyncio.to_thread(latch.drain, 10)
@@ -70,13 +71,13 @@ async def ingest_batch(request: Request) -> Response:
                 finally:
                     connection.rollback()
 
-        await writer.submit(require_journal)
+        await writer.submit_rejectable(require_journal)
         content_types = request.headers.getlist("content-type")
         if len(content_types) != 1 or content_types[0].split(";", 1)[0].strip().lower() != "application/json":
             return error(400, "invalid_request")
         raw = await read_active_body(request.stream(), latch, ticket)
         values = parse(raw)
-        indices, filtered, context, codes = await writer.submit(lambda c: prepare_authorized(c, values, token=token,
+        indices, filtered, context, codes = await writer.submit_rejectable(lambda c: prepare_authorized(c, values, token=token,
             device_id=device_id, origin=origin, latch=latch, ticket=ticket, gate=gate, classifier=classifier))
         if not indices:
             response = IngestBatchResult(results=["rejected"] * len(values), codes=codes)
@@ -84,7 +85,7 @@ async def ingest_batch(request: Request) -> Response:
         if context is None:
             return error(403, "classification_denied")
         selected = await submit_journal_guarded_batch(writer, latch, token, device_id, filtered, context,
-            root=request.app.state.deletion_root, origin=origin, _capture_ticket=ticket)
+            root=request.app.state.deletion_root, origin=origin, _capture_ticket=ticket, _reject_overload=True)
         results: list[VisitResult] = ["rejected"] * len(values)
         for index, result in zip(indices, selected, strict=True):
             results[index] = result
@@ -96,6 +97,8 @@ async def ingest_batch(request: Request) -> Response:
         return error(403, "capture_paused")
     except (InvalidBatch, ClientDisconnect):
         return error(400, "invalid_request")
+    except WriterOverloaded:
+        return error(503, "ingest_overloaded", retry=1)
     except Exception:  # noqa: BLE001 - fail closed without exposing input or classifier errors
         latch.pause()
         await asyncio.to_thread(latch.drain, 10)

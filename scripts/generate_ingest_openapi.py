@@ -37,6 +37,9 @@ def build_document():
     route["responses"] = {"200": {"description": "Ordered per-item results after processing.", "content": {
         "application/json": {"schema": {"$ref": "#/components/schemas/IngestBatchResult"}}}},
         **{str(code): error for code in (400, 401, 403, 413, 503)}}
+    route["responses"]["503"] = {**error, "description": "Unavailable; overload may be retried after the indicated delay.",
+        "headers": {"Retry-After": {"description": "Seconds to wait when rejected before queue admission.",
+                                    "schema": {"type": "integer", "minimum": 1}}}}
     return {"openapi": "3.1.0", "info": {"title": "PersonalContext ingest subset", "version": "1"},
             "paths": {"/api/v1/ingest/batch": {"post": route}}, "components": {
                 "securitySchemes": {"deviceBearer": {"type": "http", "scheme": "bearer"}},

@@ -11,7 +11,7 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 async def submit_capture[T](writer: Writer, latch: CaptureLatch, operation: Callable[[sqlite3.Connection], T | None],
                          validate: Callable[[sqlite3.Connection], bool], *,
                          guard: Callable[[], AbstractContextManager[None]] | None = None,
-                         expected_ticket: int | None = None) -> T | None:
+                         expected_ticket: int | None = None, _reject_overload: bool = False) -> T | None:
     """Run trusted callbacks in an immediate transaction; neither callback may commit."""
     ticket = latch.ticket()
     if ticket is None or (expected_ticket is not None and
@@ -49,4 +49,4 @@ async def submit_capture[T](writer: Writer, latch: CaptureLatch, operation: Call
         with guard() if guard is not None else nullcontext():
             return guarded(connection)
 
-    return await writer.submit(execute)
+    return await (writer.submit_rejectable(execute) if _reject_overload else writer.submit(execute))

@@ -7,6 +7,8 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, TypeVar
 
+from personalcontext.jobs.queue_admission import WriterOverloaded, submit_future
+
 T = TypeVar("T")
 
 
@@ -94,22 +96,18 @@ class Writer:
         await asyncio.wrap_future(self.ready)
 
     def submit_future(self, operation: Callable[[sqlite3.Connection], T]) -> Future[T]:
-        future: Future[T] = Future()
-        with self.lock:
-            if self.safety_failed.is_set():
-                raise RuntimeError("Writer safety unavailable")
-            if self.closed:
-                self._fail_closed()
-                raise RuntimeError("Writer is closed")
-            try:
-                self.queue.put_nowait((operation, future))
-            except queue.Full as error:
-                self._fail_closed()
-                raise RuntimeError("Writer queue is full") from error
-        return future
+        return submit_future(self, operation, rejectable=False)
 
     async def submit(self, operation: Callable[[sqlite3.Connection], T]) -> T:
         return await asyncio.wrap_future(self.submit_future(operation))
+
+    async def submit_rejectable(self, operation: Callable[[sqlite3.Connection], T]) -> T:
+        """Only use for operations whose rejection before admission is safe."""
+        future = submit_future(self, operation, rejectable=True)
+        try:
+            return await asyncio.wrap_future(future)
+        except WriterOverloaded:
+            raise RuntimeError("Writer operation failed") from None
 
     async def close(self) -> None:
         with self.lock:
