@@ -22,8 +22,8 @@ class Visibility:
         if (not isinstance(source, str) or source in self.denied_sources or not isinstance(kind, str)
                 or _SOURCE_KIND.get(kind) != source_kind or not isinstance(payload, str)):
             return False
-        if kind in ("idle", "lock") and (self.context.denied_domains or self.context.denied_apps):
-            return False  # State events do not prove which excluded app or site was foreground.
+        if kind in ("idle", "lock"):
+            return False  # Stored state does not attest foreground privacy under current rules.
         return _payload_allowed(kind, payload, self.context)
 
 

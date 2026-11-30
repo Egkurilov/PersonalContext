@@ -19,4 +19,6 @@ class JobStatusVisibilityTests(unittest.TestCase):
         self.assertFalse(rules.allows("allowed", "unknown", "browser", payload))
         self.assertFalse(rules.allows("allowed", "web_visit", "browser", "{synthetic"))
         self.assertFalse(rules.allows("allowed", "web_visit", "browser", json.dumps({"url": "synthetic"})))
+        self.assertFalse(rules.allows("allowed", "idle", "windows", "{}"))
+        self.assertFalse(rules.allows("allowed", "lock", "windows", "{}"))
         self.assertFalse(rules.allows("allowed", "idle", "windows", '{"title":"synthetic"}'))

@@ -46,7 +46,7 @@ class JobStatusFilterTests(unittest.TestCase):
         app = windows_event(device["device_id"], sources[3]) | {
             "started_at": now, "ended_at": now, "observed_at": now, "duration_ms": 0}
         self.assertEqual(self.post(device, [first, second, state, app]).json()["results"], ["accepted"] * 4)
-        self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 4)
+        self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 3)
         filters.update(version=3, denied_domains=["example.org"])
         self.assertEqual(self.client.patch("/api/v1/privacy/filters", json=filters, headers=self.owner_headers).status_code, 200)
         self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 2)
@@ -57,10 +57,10 @@ class JobStatusFilterTests(unittest.TestCase):
         self.assertEqual(self.client.patch("/api/v1/privacy/filters", json=filters, headers=self.owner_headers).status_code, 200)
         policy.update(version=6, allowed=[], denied=[], grants=[])
         self.assertEqual(self.client.patch("/api/v1/privacy/policy", json=policy, headers=self.owner_headers).status_code, 200)
-        self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 4)
+        self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 3)
         filters.update(version=7, allowed_domains=["example.org"])
         self.assertEqual(self.client.patch("/api/v1/privacy/filters", json=filters, headers=self.owner_headers).status_code, 200)
-        self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 3)
+        self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 2)
         filters.update(version=8, allowed_domains=["example.org", "example.net"], denied_apps=["reader.exe"])
         self.assertEqual(self.client.patch("/api/v1/privacy/filters", json=filters, headers=self.owner_headers).status_code, 200)
         self.assertEqual(self.client.get("/api/v1/jobs/status").json()["pending"], 2)
