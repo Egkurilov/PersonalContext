@@ -23,7 +23,7 @@ class DeletionAuditMigrationTests(unittest.TestCase):
             path = Path(directory) / "context.db"
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0019",))
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0020",))
                 connection.execute("BEGIN IMMEDIATE")
                 record_audit(connection, "event_delete", "owner", 1000)
                 record_audit(connection, "deletion_recovery", "system", 1001)
@@ -59,6 +59,6 @@ class DeletionAuditMigrationTests(unittest.TestCase):
                 connection.commit()
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0019",))
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0020",))
                 self.assertEqual(connection.execute("SELECT event_type FROM security_audit").fetchall(), [("policy_pause",)])
             self.assertEqual(len(list(parent.glob("context.db.*.dpapi"))), 1)

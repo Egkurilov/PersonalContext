@@ -37,7 +37,7 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
     connection.execute("BEGIN IMMEDIATE")
     try:
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchall()
-        if revision not in ([("0018",)], [("0019",)]) or not supported_tables(connection):
+        if revision not in ([("0018",)], [("0019",)], [("0020",)]) or not supported_tables(connection):
             raise ValueError("Deletion reconciliation unavailable")
         if connection.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
                               "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
@@ -61,7 +61,7 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
                 raise ValueError("Deletion reconciliation unavailable")
             if connection.execute("DELETE FROM jobs WHERE idempotency_key=?", (job_key,)).rowcount != 1:
                 raise ValueError("Deletion reconciliation unavailable")
-        if remove and revision == [("0019",)]:
+        if remove and revision in ([("0019",)], [("0020",)]):
             record_audit(connection, "event_delete" if owner_time is not None else "deletion_recovery",
                          "owner" if owner_time is not None else "system", int(time.time()) if owner_time is None else owner_time)
         connection.commit()

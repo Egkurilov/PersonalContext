@@ -7,7 +7,7 @@ EVENTS = frozenset({"owner_bootstrap", "owner_login", "owner_logout", "pairing_i
                     "device_revoke", "policy_update", "policy_pause", "restore",
                     "source_create", "source_pause", "source_resume", "owner_session_rotate", "private_config_update",
                     "mcp_issue", "mcp_revoke", "private_listener_attempt", "private_listener_stop",
-                    "event_delete", "deletion_recovery"})
+                    "event_delete", "deletion_recovery", "job_retry"})
 ACTORS = frozenset({"owner", "device", "local", "system", "anonymous"})
 RETENTION = 90 * 86400
 

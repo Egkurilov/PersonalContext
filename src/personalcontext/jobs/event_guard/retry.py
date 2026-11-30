@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from personalcontext.audit.record import record_audit
 from personalcontext.auth.owner_sessions import authorize_mutation
 from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.jobs.capture_commit import submit_capture
@@ -24,8 +25,10 @@ async def retry_failed_event(writer: Writer, latch: CaptureLatch, event_id: str,
     gate = DeletionGate(root, latch)
     now = clock or (lambda: datetime.now(UTC))
     phase: Literal["failed", "pending"] = "failed"
+    audit_time: int | None = None
 
     def validate(connection: sqlite3.Connection) -> bool:
+        nonlocal audit_time
         instant = now()
         try:
             if not isinstance(instant, datetime) or instant.tzinfo is None or instant.utcoffset() is None:
@@ -33,8 +36,11 @@ async def retry_failed_event(writer: Writer, latch: CaptureLatch, event_id: str,
             seconds = int(instant.timestamp())
         except (ValueError, TypeError, OverflowError, OSError):
             return False
-        return (authorize_mutation(connection, owner, csrf, seconds)
-                and event_allowed(connection, gate, latch, event_id, None, context, instant, phase=phase))
+        allowed = (authorize_mutation(connection, owner, csrf, seconds)
+                   and event_allowed(connection, gate, latch, event_id, None, context, instant, phase=phase))
+        if allowed and phase == "failed":
+            audit_time = seconds
+        return allowed
 
     def requeue(connection: sqlite3.Connection) -> bool | None:
         nonlocal phase
@@ -43,6 +49,9 @@ async def retry_failed_event(writer: Writer, latch: CaptureLatch, event_id: str,
             "AND lease_token IS NULL AND lease_until IS NULL", ("event:" + event_id,)).rowcount
         if changed != 1:
             return None
+        if audit_time is None:
+            raise RuntimeError("Retry authorization unavailable")
+        record_audit(connection, "job_retry", "owner", audit_time)
         phase = "pending"
         return True
 
