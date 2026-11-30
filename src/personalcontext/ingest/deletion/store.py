@@ -98,6 +98,12 @@ def _append_locked(root: Path, event_id: object, source_id: object, source_key: 
                    *, expected_generation: str | None = None) -> Checkpoint:
     """Caller holds protected_store; validate generation before touching the journal."""
     protected, _, _, checkpoint = _load_locked(root, expected_generation=expected_generation)
+    return _append_verified_locked(root, protected, checkpoint, event_id, source_id, source_key)
+
+
+def _append_verified_locked(root: Path, protected: bytes, checkpoint: Checkpoint, event_id: object,
+                            source_id: object, source_key: object) -> Checkpoint:
+    """Append using a checkpoint verified under the same uninterrupted store lock."""
     marker = marker_from_key(protected, event_id, source_id, source_key)
     record, updated = prepare_protected_record(protected, checkpoint, marker)
     with (root / "journal.bin").open("ab") as output:

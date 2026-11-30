@@ -7,7 +7,7 @@ from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.reconcile import _reconcile_locked
 from personalcontext.ingest.deletion.retention_clock import observe_retention_time
 from personalcontext.ingest.deletion.schema_guard import supported_tables
-from personalcontext.ingest.deletion.store import _append_locked, _load_locked
+from personalcontext.ingest.deletion.store import _append_verified_locked, _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
@@ -43,7 +43,7 @@ def _expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureL
             if binding is None or not isinstance(binding[0], str) or _GENERATION.fullmatch(binding[0]) is None:
                 raise RuntimeError("Retention unavailable")
             generation = binding[0]
-            _load_locked(root, expected_generation=generation)
+            protected, _, _, checkpoint = _load_locked(root, expected_generation=generation)
             if connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
                 raise RuntimeError("Retention unavailable")
             if connection.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<0 LIMIT 1").fetchone():
@@ -55,7 +55,7 @@ def _expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureL
                    or row[4] != "event.normalize.v1" or row[5] not in ("pending", "done", "failed") for row in rows):
                 raise RuntimeError("Retention unavailable")
             for event_id, source_id, source_key, *_ in rows:
-                _append_locked(root, event_id, source_id, source_key, expected_generation=generation)
+                checkpoint = _append_verified_locked(root, protected, checkpoint, event_id, source_id, source_key)
         finally:
             connection.rollback()
         removed = _reconcile_locked(connection, root=root, expected_generation=generation)
