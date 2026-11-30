@@ -9,6 +9,7 @@ from contextlib import suppress
 from functools import partial
 
 from personalcontext.audit.record import RETENTION
+from personalcontext.audit.retention_clock import observe_cleanup_time
 from personalcontext.jobs.writer import Writer
 
 _BATCH = 400
@@ -23,6 +24,7 @@ def prune_audit(connection: sqlite3.Connection, now: int) -> int:
     if type(now) is not int or not 0 <= now <= 2**53 - 1:
         raise ValueError("Invalid audit clock")
     connection.execute("BEGIN IMMEDIATE")
+    observe_cleanup_time(connection, now)
     return connection.execute("DELETE FROM security_audit WHERE id IN (SELECT id FROM security_audit "
                               "WHERE occurred_at < ? ORDER BY occurred_at,id LIMIT ?)", (now - RETENTION, _BATCH)).rowcount
 
