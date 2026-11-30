@@ -6,8 +6,10 @@ import sqlite3
 from contextlib import closing
 from unittest.mock import patch
 
+from support_ingest_socket_capacity import check_default_capacity
 
-def check_slow_body(test, port, path, device, classified):
+
+def check_slow_body(test, port, path, device, classified, app):
     headers = (
         "POST /api/v1/ingest/batch HTTP/1.1\r\n"
         "Host: 127.0.0.1:17890\r\n"
@@ -27,6 +29,7 @@ def check_slow_body(test, port, path, device, classified):
         test.assertEqual(response.getheader("Cache-Control"), "no-store")
         test.assertNotIn(b"synthetic-private-canary", body)
         test.assertEqual(body, b'{"error":"request_timeout"}')
+    check_default_capacity(test, port, headers, device, app)
     test.assertEqual(classified, [])
     with closing(sqlite3.connect(path)) as connection:
         test.assertEqual(connection.execute("SELECT count(*) FROM events").fetchone()[0], 0)

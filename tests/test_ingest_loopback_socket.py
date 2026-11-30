@@ -92,7 +92,7 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             policy = {"version": 2, "paused": False, "ttl": 600, "allowed": [source], "denied": [],
                       "grants": [{"source": source, "scope": "metadata"}]}
             self.assertEqual(client.patch("/api/v1/privacy/policy", json=policy, headers=owner).status_code, 200)
-            check_socket_timeout(self, port, path, device, classified)
+            check_socket_timeout(self, port, path, device, classified, app)
             stale = (datetime.now(UTC) - timedelta(seconds=2)).isoformat().replace("+00:00", "Z")
             event.update(started_at=stale, observed_at=stale)
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).json()["results"], ["rejected"])
