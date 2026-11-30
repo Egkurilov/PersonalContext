@@ -81,7 +81,11 @@ class DeletionGate:
         if self._checkpoint is None:
             self.latch.pause()
             raise RuntimeError("Deletion journal unavailable")
-        return available_slots(connection, self._checkpoint)
+        try:
+            return available_slots(connection, self._checkpoint)
+        except (sqlite3.Error, ValueError):
+            self.latch.pause()
+            raise RuntimeError("Deletion capacity unavailable") from None
 
     def blocks_identity(self, event_id: object, source_id: object, source_key: object) -> bool:
         if self._key is None:

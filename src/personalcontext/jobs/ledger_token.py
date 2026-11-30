@@ -77,6 +77,9 @@ def token_unchanged(connection: sqlite3.Connection, token: LedgerToken) -> bool:
 
 
 def run_tracked[T](connection: sqlite3.Connection, operation: Callable[[sqlite3.Connection], T]) -> T:
+    from personalcontext.ingest.deletion.capacity_status.authorize import (
+        authorize_capacity,
+    )
     from personalcontext.ingest.deletion.snapshot_commit import commit_snapshot
     from personalcontext.jobs.status_writer import (
         status_authorization,
@@ -87,7 +90,7 @@ def run_tracked[T](connection: sqlite3.Connection, operation: Callable[[sqlite3.
     tracked.token_allowed = operation is capture_token
     function = operation.func if type(operation) is partial else None
     is_commit = function is commit_snapshot
-    is_status = function is status_authorization or function is status_completion
+    is_status = function is status_authorization or function is status_completion or function is authorize_capacity
     if not tracked.token_allowed and not is_commit and not is_status and function is not token_unchanged:
         tracked.ledger_epoch += 1
     if is_status:

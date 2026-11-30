@@ -88,3 +88,14 @@ class DeletionCapacityIngestTests(unittest.IsolatedAsyncioTestCase):
             with patch("personalcontext.ingest.deletion.capacity.MAX_RECORDS", 2):
                 self.assertEqual(await self.send(root, [second]), ["rejected"])
             self.assertEqual(await self.counts(), (1, 1))
+
+    async def test_unknown_table_blocks_protected_ingest_and_pauses(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            root = Path(directory) / "journal"
+            await self.setup_root(root)
+            event = self.event("synthetic-first")
+            await self.writer.submit(lambda db: db.execute("CREATE TABLE unexpected_data (value TEXT)"))
+            with self.assertRaises(RuntimeError):
+                await self.send(root, [event])
+            self.assertEqual(await self.counts(), (0, 0))
+            self.assertTrue(self.latch.is_paused())

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { readConsent, withdrawConsent, type Consent } from "./consentApi";
 import { pauseCapture } from "./privacyPauseApi";
 import { SourceConsent } from "./SourceConsent";
+import { DeletionCapacity } from "./DeletionCapacity";
 
 const labels: Record<string, string> = { metadata: "метаданные", text: "текст", ocr: "текст с экрана" };
 
@@ -66,5 +67,6 @@ export function ConsentPanel() {
       <button type="button" disabled={busy} onClick={() => void change("withdraw")}>Подтвердить отзыв</button>{" "}
       <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button></div>}
     {message && <p role="status">{message}</p>}
+    <DeletionCapacity />
   </section>;
 }
