@@ -93,13 +93,16 @@ class Scheduler:
         if not self._quiescing:
             self._quiescing = True
             self.stopping.set()
-        if self.task is None:
-            return True
-        done, _ = await asyncio.wait({self.task}, timeout=timeout)
-        if not done:
+        deadline = asyncio.timeout(timeout)
+        try:
+            async with deadline:
+                if self.task is not None:
+                    await asyncio.shield(self.task)
+                return not await self.writer.submit(repository.has_running)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
             return False
-        self.task.result()
-        return True
 
     async def stop(self) -> None:
         self.stopping.set()

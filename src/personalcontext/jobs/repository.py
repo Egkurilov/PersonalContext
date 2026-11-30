@@ -3,6 +3,10 @@ import time
 import uuid
 
 
+def has_running(connection: sqlite3.Connection) -> bool:
+    return connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone() is not None
+
+
 def enqueue(connection: sqlite3.Connection, kind: str, key: str) -> bool:
     connection.execute("BEGIN IMMEDIATE")
     previous = connection.execute("SELECT kind FROM jobs WHERE idempotency_key=?", (key,)).fetchone()
