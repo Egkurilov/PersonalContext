@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
+from personalcontext.contracts.ingest_result import ItemCode
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.browser.ledger.current_policy import current_request
 from personalcontext.ingest.deletion.gate import DeletionGate
@@ -27,7 +28,7 @@ from personalcontext.privacy.sanitizer.rules import SanitizerContext, valid_cont
 
 def prepare_authorized(connection: sqlite3.Connection, values: list[object], *, token: str, device_id: str,
                        origin: object, latch: CaptureLatch, ticket: int, gate: DeletionGate,
-                       classifier: Callable[[str, object, bytes], object]) -> tuple[list[int], bytes, SanitizerContext | None]:
+                       classifier: Callable[[str, object, bytes], object]) -> tuple[list[int], bytes, SanitizerContext | None, list[ItemCode | None]]:
     """Precheck only; independent classification and final commit checks remain mandatory."""
     with gate.hold():
         return _prepare_locked(connection, values, token=token, device_id=device_id, origin=origin,
@@ -36,7 +37,7 @@ def prepare_authorized(connection: sqlite3.Connection, values: list[object], *, 
 
 def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, token: str, device_id: str,
                     origin: object, latch: CaptureLatch, ticket: int, gate: DeletionGate,
-                    classifier: Callable[[str, object, bytes], object]) -> tuple[list[int], bytes, SanitizerContext | None]:
+                    classifier: Callable[[str, object, bytes], object]) -> tuple[list[int], bytes, SanitizerContext | None, list[ItemCode | None]]:
     connection.execute("BEGIN IMMEDIATE")
     try:
         gate.require_binding(connection)
@@ -44,11 +45,13 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
         if rules is None:
             raise RuntimeError("Privacy filters unavailable")
         indices, encoded = [], []
+        codes: list[ItemCode | None] = ["not_permitted"] * len(values)
         for index, value in enumerate(values):
             if not latch.allows(ticket):
                 raise CapturePaused("Capture paused")
             try:
                 if type(value) is not dict:
+                    codes[index] = "invalid_event"
                     continue
                 event: WebVisit | WebActive | AppActive | WindowsState
                 if value.get("kind") == "web_active":
@@ -62,6 +65,7 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
                 if event.device_id != device_id:
                     continue
             except (ValidationError, ValueError, TypeError, UnicodeError):
+                codes[index] = "invalid_event"
                 continue
             if gate.blocks(event):
                 continue
@@ -81,6 +85,7 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
                     except (ValueError, TypeError, UnicodeError):
                         continue
                     indices.append(index)
+                    codes[index] = None
                     encoded.append(item)
         if not latch.allows(ticket):
             raise CapturePaused("Capture paused")
@@ -88,7 +93,7 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
         if len(body) > MAX_BODY_BYTES:
             raise BodyLimitExceeded("ingest body exceeds limit")
         if not indices:
-            return [], body, None
+            return [], body, None, codes
 
         def require_live_policy() -> None:
             policy = load_policy(connection)
@@ -108,6 +113,6 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
             require_live_policy()
             if not latch.allows(ticket):
                 raise CapturePaused("Capture paused")
-        return indices, body, context if isinstance(context, SanitizerContext) and valid_context(context) else None
+        return indices, body, context if isinstance(context, SanitizerContext) and valid_context(context) else None, codes
     finally:
         connection.rollback()

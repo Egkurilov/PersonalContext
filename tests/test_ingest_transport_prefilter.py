@@ -46,6 +46,7 @@ class IngestTransportPrefilterTests(unittest.TestCase):
         response = self.post(device, [allowed, denied, denied_domain, denied_title, unknown_field])
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["results"], ["accepted", "rejected", "rejected", "rejected", "rejected"])
+        self.assertEqual(response.json()["codes"], [None, "not_permitted", "not_permitted", "not_permitted", "invalid_event"])
         self.assertEqual(len(observed), 1)
         self.assertEqual(len(observed[0]), 1)
         self.assertNotIn("synthetic denied marker", json.dumps(observed[0]))
@@ -67,6 +68,7 @@ class IngestTransportPrefilterTests(unittest.TestCase):
         variants = [event, event | {"event_id": str(uuid.uuid4())}, event | {"source_event_key": "other-key"}]
         response = self.post(device, variants)
         self.assertEqual(response.json()["results"], ["rejected"] * 3)
+        self.assertEqual(response.json()["codes"], ["not_permitted"] * 3)
         self.assertEqual(observed, [])
 
     def test_auth_paths_never_reach_classifier_or_ledger(self):

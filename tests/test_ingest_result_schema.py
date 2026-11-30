@@ -19,9 +19,19 @@ class IngestResultSchemaTests(unittest.TestCase):
         self.assertEqual(schema, expected)
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
-        self.assertTrue(validator.is_valid({"results": []}))
-        self.assertTrue(validator.is_valid({"results": ["accepted", "duplicate", "conflict", "rejected"]}))
-        self.assertTrue(validator.is_valid({"results": ["accepted"] * 100}))
-        for value in ({"results": ["accepted"] * 101}, {"results": ["unknown"]},
-                      {"results": ["accepted"], "echo": "synthetic"}, {}, []):
+        self.assertTrue(validator.is_valid({"results": [], "codes": []}))
+        self.assertTrue(validator.is_valid({"results": ["accepted", "duplicate", "conflict", "rejected"],
+                                            "codes": [None, None, "identity_conflict", "not_permitted"]}))
+        self.assertTrue(validator.is_valid({"results": ["accepted"] * 100, "codes": [None] * 100}))
+        for value in ({"results": ["accepted"] * 101, "codes": [None] * 101},
+                      {"results": ["unknown"], "codes": [None]}, {"results": ["rejected"], "codes": ["secret"]},
+                      {"results": ["accepted"], "codes": [None], "echo": "synthetic"}, {}, []):
             self.assertFalse(validator.is_valid(value))
+
+    def test_result_and_code_alignment_is_semantically_validated(self):
+        for value in ({"results": ["accepted"], "codes": []},
+                      {"results": ["accepted"], "codes": ["not_permitted"]},
+                      {"results": ["conflict"], "codes": ["invalid_event"]},
+                      {"results": ["rejected"], "codes": [None]}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                IngestBatchResult.model_validate(value)

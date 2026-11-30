@@ -25,12 +25,15 @@ const event: Visit = {
   payload: { domain: "example.org", url: "https://example.org/" },
 };
 const batch: Batch = [event];
-const result: Result = { results: ["accepted", "duplicate", "conflict", "rejected"] };
+const result: Result = { results: ["accepted", "duplicate", "conflict", "rejected"],
+  codes: [null, null, "identity_conflict", "not_permitted"] };
 const header: Operation["parameters"]["header"] = { "X-Device-Id": event.device_id };
 // @ts-expect-error unknown result is not part of the wire contract
-const badResult: Result = { results: ["accepted_by_guess"] };
+const badResult: Result = { results: ["accepted_by_guess"], codes: [null] };
+// @ts-expect-error response codes are bounded and contain no payloads
+const badCode: Result = { results: ["rejected"], codes: ["unknown_code"] };
 // @ts-expect-error unsupported kind is not an implemented event
 const badEvent: Batch = [{ ...event, kind: "unknown" }];
 // @ts-expect-error device binding is required
 const badHeader: Operation["parameters"]["header"] = {};
-void [batch, result, header, badResult, badEvent, badHeader];
+void [batch, result, header, badResult, badCode, badEvent, badHeader];

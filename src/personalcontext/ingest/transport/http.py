@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.requests import ClientDisconnect
 
 from personalcontext.auth.http_routes import error
+from personalcontext.contracts.ingest_result import IngestBatchResult, VisitResult
 from personalcontext.devices.scopes import INGEST, authorize_device
 from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.ingest.deletion.guarded_batch import submit_journal_guarded_batch
@@ -75,18 +76,20 @@ async def ingest_batch(request: Request) -> Response:
             return error(400, "invalid_request")
         raw = await read_active_body(request.stream(), latch, ticket)
         values = parse(raw)
-        indices, filtered, context = await writer.submit(lambda c: prepare_authorized(c, values, token=token,
+        indices, filtered, context, codes = await writer.submit(lambda c: prepare_authorized(c, values, token=token,
             device_id=device_id, origin=origin, latch=latch, ticket=ticket, gate=gate, classifier=classifier))
         if not indices:
-            return JSONResponse({"results": ["rejected"] * len(values)}, headers={"Cache-Control": "no-store"})
+            response = IngestBatchResult(results=["rejected"] * len(values), codes=codes)
+            return JSONResponse(response.model_dump(), headers={"Cache-Control": "no-store"})
         if context is None:
             return error(403, "classification_denied")
         selected = await submit_journal_guarded_batch(writer, latch, token, device_id, filtered, context,
             root=request.app.state.deletion_root, origin=origin, _capture_ticket=ticket)
-        results = ["rejected"] * len(values)
+        results: list[VisitResult] = ["rejected"] * len(values)
         for index, result in zip(indices, selected, strict=True):
             results[index] = result
-        return JSONResponse({"results": results}, headers={"Cache-Control": "no-store"})
+            codes[index] = "identity_conflict" if result == "conflict" else "not_committed" if result == "rejected" else None
+        return JSONResponse(IngestBatchResult(results=results, codes=codes).model_dump(), headers={"Cache-Control": "no-store"})
     except BodyLimitExceeded:
         return error(413, "request_too_large")
     except CapturePaused:

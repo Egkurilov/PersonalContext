@@ -89,7 +89,8 @@ class IngestTransportEnabledTests(unittest.TestCase):
         conflicting = events[0] | {"payload": events[0]["payload"] | {"title": "Synthetic conflict"}}
         fresh = event | {"event_id": str(uuid.uuid4()), "source_event_key": "synthetic-new"}
         response = self.post(first, [fresh, events[0], conflicting, forged])
-        self.assertEqual(response.json(), {"results": ["accepted", "duplicate", "conflict", "rejected"]})
+        self.assertEqual(response.json(), {"results": ["accepted", "duplicate", "conflict", "rejected"],
+                                           "codes": [None, None, "identity_conflict", "not_permitted"]})
         schema = json.loads(Path("schemas/ingest-result.v1.schema.json").read_text(encoding="utf-8"))
         Draft202012Validator(schema).validate(response.json())
         self.assertEqual(self.client.post(f"/api/v1/devices/{first['device_id']}/revoke", headers=self.owner_headers).status_code, 204)

@@ -14,10 +14,32 @@
       "maxItems": 100,
       "title": "Results",
       "type": "array"
+    },
+    "codes": {
+      "items": {
+        "anyOf": [
+          {
+            "enum": [
+              "invalid_event",
+              "not_permitted",
+              "not_committed",
+              "identity_conflict"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maxItems": 100,
+      "title": "Codes",
+      "type": "array"
     }
   },
   "required": [
-    "results"
+    "results",
+    "codes"
   ],
   "title": "IngestBatchResult",
   "type": "object",
