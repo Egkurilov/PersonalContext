@@ -33,9 +33,10 @@ class RetentionFullAppTests(unittest.IsolatedAsyncioTestCase):
             await self.setup_journal_and_events(root)
             await self.writer.close()
             clock = [1999, 1000]
-            def fast_maintenance(callback, *, interval):
+            def fast_maintenance(callback, *, interval, retry_interval):
                 self.assertEqual(interval, 60)
-                return PeriodicMaintenance(callback, interval=0.02)
+                self.assertEqual(retry_interval, 1)
+                return PeriodicMaintenance(callback, interval=0.02, retry_interval=0.005)
             with (patch("personalcontext.app.PeriodicMaintenance", side_effect=fast_maintenance),
                   patch("personalcontext.ingest.deletion.automatic._wall_seconds", side_effect=lambda: clock[0]),
                   patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=lambda: clock[1])):

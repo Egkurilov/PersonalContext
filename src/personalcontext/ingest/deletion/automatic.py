@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
-from personalcontext.ingest.deletion.expire_batch import expire_batch
+from personalcontext.ingest.deletion.expire_batch import MAX_BATCH, expire_batch
 from personalcontext.ingest.deletion.retention_clock import (
     _MONO_ANCHOR,
     _read,
@@ -47,5 +47,5 @@ def _automatic_expiry(connection: sqlite3.Connection, *, root: Path, latch: Capt
     return expire_batch(connection, root=root, latch=latch, now=now)
 
 
-async def run_automatic_expiry(writer: Writer, *, root: Path, latch: CaptureLatch) -> None:
-    await writer.submit(partial(automatic_expiry, root=root, latch=latch, now=_wall_seconds()))
+async def run_automatic_expiry(writer: Writer, *, root: Path, latch: CaptureLatch) -> bool:
+    return await writer.submit(partial(automatic_expiry, root=root, latch=latch, now=_wall_seconds())) == MAX_BATCH

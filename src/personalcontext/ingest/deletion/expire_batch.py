@@ -11,6 +11,8 @@ from personalcontext.ingest.deletion.store import _append_verified_locked, _load
 from personalcontext.ingest.deletion.store_guard import protected_store
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
+MAX_BATCH = 100
+
 
 def expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, now: int) -> int:
     """Run on the single writer; caller owns scheduling and trusted clock policy."""
@@ -50,7 +52,7 @@ def _expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureL
                 raise RuntimeError("Retention unavailable")
             rows = connection.execute("SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
                                       "FROM events e LEFT JOIN jobs j ON j.idempotency_key=e.job_key "
-                                      "WHERE e.expires_at<=? ORDER BY e.expires_at,e.event_id LIMIT 100", (now,)).fetchall()
+                                      "WHERE e.expires_at<=? ORDER BY e.expires_at,e.event_id LIMIT ?", (now, MAX_BATCH)).fetchall()
             if any(not isinstance(row[0], str) or row[3] != "event:" + row[0]
                    or row[4] != "event.normalize.v1" or row[5] not in ("pending", "done", "failed") for row in rows):
                 raise RuntimeError("Retention unavailable")
