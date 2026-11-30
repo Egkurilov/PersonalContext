@@ -1,13 +1,14 @@
 """Exercise a lost HTTP response across an actual synthetic loopback socket."""
 
 import multiprocessing
+import sqlite3
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import httpx
-import test_ingest_http_crash as existing
 import test_ingest_transport_race as fixture
 from support_http_socket_crash import socket_commit_server
 
@@ -46,7 +47,25 @@ class IngestSocketCrashTests(unittest.TestCase):
                 self.assertNotEqual(process.exitcode, 0)
                 with self.assertRaises(httpx.TransportError):
                     request.result(timeout=10)
-            existing.IngestHttpCrashTests().verify_restart(path, root, device, source, event)
+            parent.close()
+            parent, child = multiprocessing.get_context("spawn").Pipe()
+            process = multiprocessing.get_context("spawn").Process(target=socket_commit_server,
+                args=(str(path), str(root), child, device, source, event))
+            process.start()
+            child.close()
+            self.assertTrue(parent.poll(30), "synthetic socket server did not restart")
+            marker, port, _ = parent.recv()
+            self.assertEqual(marker, "ready")
+            response = httpx.post(f"http://127.0.0.1:{port}/api/v1/ingest/batch", json=[event],
+                                  headers=headers, timeout=15, trust_env=False)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"results": ["duplicate"], "codes": [None]})
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone(), (1,))
+                self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone(), (1,))
+            parent.send("stop")
+            process.join(15)
+            self.assertEqual(process.exitcode, 0)
         finally:
             if process is not None and process.is_alive():
                 process.kill()
