@@ -1,6 +1,8 @@
 """SQLite WAL prerequisites for a future off-writer deletion scan."""
 
+import os
 import sqlite3
+import sys
 import tempfile
 import unittest
 from contextlib import closing
@@ -8,6 +10,23 @@ from pathlib import Path
 
 
 class ReconciliationSnapshotSqliteTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows SQLite file sharing is required")
+    def test_open_database_cannot_be_replaced_by_ordinary_file_rename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "synthetic.db"
+            replacement = Path(directory) / "replacement.db"
+            with closing(sqlite3.connect(path)) as writer:
+                writer.execute("PRAGMA journal_mode=WAL")
+                writer.execute("CREATE TABLE events (id INTEGER PRIMARY KEY)")
+                writer.commit()
+                with closing(sqlite3.connect(replacement)) as other:
+                    other.execute("CREATE TABLE events (id INTEGER PRIMARY KEY)")
+                    other.commit()
+                with self.assertRaises(OSError):
+                    os.replace(replacement, path)
+                self.assertEqual(writer.execute("SELECT count(*) FROM events").fetchone(), (0,))
+            self.assertTrue(replacement.exists())
+
     def test_closing_snapshot_reveals_concurrent_commit_before_writer_unlocks(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "synthetic.db"
