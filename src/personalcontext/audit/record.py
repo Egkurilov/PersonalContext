@@ -22,7 +22,6 @@ def record_audit(connection: sqlite3.Connection, event: str, actor: str, now: in
         if revision is not None and revision[0] in {f"{number:04d}" for number in range(1, 9)}:
             return
         raise sqlite3.DatabaseError("Audit storage unavailable")
-    connection.execute("DELETE FROM security_audit WHERE occurred_at < ?", (now - RETENTION,))
     connection.execute("INSERT INTO security_audit(event_type,actor,status,occurred_at,correlation_id) VALUES (?,?,?,?,?)",
                        (event, actor, status, now, str(uuid.uuid4())))
 
