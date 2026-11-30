@@ -1,4 +1,4 @@
-"""Quiescence must stop cooperative work before releasing its exact lease."""
+"""Quiescence waits for active work; unstarted claims may be released."""
 
 import asyncio
 import sqlite3
@@ -31,35 +31,33 @@ class SchedulerQuiesceTests(unittest.IsolatedAsyncioTestCase):
         with closing(sqlite3.connect(self.path)) as connection:
             return connection.execute("SELECT status,attempts,lease_token FROM jobs WHERE idempotency_key='synthetic'").fetchone()
 
-    async def test_cooperative_handler_is_stopped_and_lease_returned(self):
-        started, cancelled = asyncio.Event(), asyncio.Event()
+    async def test_running_handler_finishes_before_quiescence(self):
+        started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
         async def handler(_key):
             started.set()
-            try:
-                await asyncio.Event().wait()
-            finally:
-                cancelled.set()
+            await release.wait()
+            finished.set()
 
         self.scheduler = Scheduler(self.path, {"synthetic": handler}, poll_interval=0.01)
         await self.scheduler.enqueue("synthetic", "synthetic")
         await self.scheduler.start()
         await asyncio.wait_for(started.wait(), 2)
+        self.assertFalse(await self.scheduler.quiesce(timeout=0.1))
+        self.assertEqual(self.job()[0], "running")
+        release.set()
         self.assertTrue(await self.scheduler.quiesce(timeout=2))
-        self.assertTrue(cancelled.is_set())
-        self.assertEqual(self.job(), ("pending", 0, None))
+        self.assertTrue(finished.is_set())
+        self.assertEqual(self.job(), ("done", 1, None))
         with self.assertRaisesRegex(RuntimeError, "cannot be restarted"):
             await self.scheduler.start()
 
-    async def test_cancellation_resistant_handler_blocks_quiescence(self):
+    async def test_slow_handler_blocks_quiescence(self):
         started, release = asyncio.Event(), asyncio.Event()
 
         async def handler(_key):
             started.set()
-            try:
-                await asyncio.Event().wait()
-            except asyncio.CancelledError:
-                await release.wait()
+            await release.wait()
 
         self.scheduler = Scheduler(self.path, {"synthetic": handler}, poll_interval=0.01)
         await self.scheduler.enqueue("synthetic", "synthetic")

@@ -7,6 +7,10 @@ from personalcontext.jobs import repository
 from personalcontext.jobs.maintenance import PeriodicMaintenance
 from personalcontext.jobs.writer import Writer
 
+_HANDLER_TIMEOUT = 30
+_STOP_TIMEOUT = 5
+_CANCEL_DRAIN_TIMEOUT = 1
+
 
 class Scheduler:
     def __init__(self, path: Path, handlers: dict[str, Callable[[str], Awaitable[None]]], poll_interval: float = 1.0,
@@ -62,18 +66,18 @@ class Scheduler:
             succeeded = False
             try:
                 self._active = asyncio.ensure_future(self._dispatch(kind, key, token))
-                succeeded = await asyncio.wait_for(self._active, timeout=30)
+                completed, _ = await asyncio.wait({self._active}, timeout=_HANDLER_TIMEOUT)
+                if completed:
+                    succeeded = self._active.result()
+                else:
+                    await asyncio.shield(self._active)  # Do not mistake thread cancellation for completion.
             except asyncio.CancelledError:
-                if not self._quiescing:
-                    raise
-                await self.writer.submit(partial(repository.release, key=key, token=token, attempts=attempts))
-                if not self.stopping.is_set():
-                    raise
-                continue
+                raise  # A cancelled coroutine may have left work running; retain its lease.
             except Exception:  # noqa: BLE001 - persist failure without logging job content
                 succeeded = False
             finally:
-                self._active = None
+                if self._active is not None and self._active.done():
+                    self._active = None
             await self.writer.submit(partial(repository.finish, key=key, token=token, attempts=attempts, succeeded=succeeded))
 
     async def _dispatch(self, kind: str, key: str, token: str) -> bool:
@@ -83,14 +87,12 @@ class Scheduler:
         return True
 
     async def quiesce(self, *, timeout: float = 5) -> bool:
-        """Stop claims and wait for the active coroutine; leave the writer open."""
+        """Stop claims and wait for the active coroutine without cancelling it."""
         if type(timeout) not in (int, float) or not 0 < timeout <= 30:
             raise ValueError("Invalid quiescence timeout")
         if not self._quiescing:
             self._quiescing = True
             self.stopping.set()
-            if self._active is not None:
-                self._active.cancel()
         if self.task is None:
             return True
         done, _ = await asyncio.wait({self.task}, timeout=timeout)
@@ -103,9 +105,12 @@ class Scheduler:
         self.stopping.set()
         if self.task is not None:
             try:
-                await asyncio.wait_for(self.task, timeout=5)
+                await asyncio.wait_for(self.task, timeout=_STOP_TIMEOUT)
             except TimeoutError:
                 self.task.cancel()
+                if self._active is not None:
+                    self._active.cancel()
+                    await asyncio.wait({self._active}, timeout=_CANCEL_DRAIN_TIMEOUT)
             finally:
                 await self.writer.close()
         else:

@@ -27,15 +27,11 @@ class DeletionQuiescedRevokeTests(unittest.IsolatedAsyncioTestCase):
     async def test_logout_during_quiescence_prevents_marker(self):
         from test_tls_file_acl import protect_fixture
 
-        started, cancelling, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        started, release = asyncio.Event(), asyncio.Event()
 
         async def handler(_key):
             started.set()
-            try:
-                await asyncio.Event().wait()
-            except asyncio.CancelledError:
-                cancelling.set()
-                await release.wait()
+            await release.wait()
 
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
             parent, root = Path(directory), Path(directory) / "journal"
@@ -47,7 +43,7 @@ class DeletionQuiescedRevokeTests(unittest.IsolatedAsyncioTestCase):
             task = asyncio.create_task(delete_quiesced(self.scheduler, self.latch, root=root, token=self.owner.token,
                                        csrf=self.owner.csrf, event_id=self.event["event_id"], clock=lambda: 1017))
             try:
-                await asyncio.wait_for(cancelling.wait(), 2)
+                await asyncio.wait_for(self.scheduler.stopping.wait(), 2)
                 self.assertTrue(await self.writer.submit(partial(revoke_session, token=self.owner.token)))
             finally:
                 release.set()

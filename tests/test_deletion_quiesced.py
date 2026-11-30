@@ -1,9 +1,10 @@
-"""Synthetic owner deletion waits for cooperative scheduler work to stop."""
+"""Synthetic owner deletion waits for scheduler work to finish."""
 
 import asyncio
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from functools import partial
 from pathlib import Path
@@ -41,17 +42,15 @@ class DeletionQuiescedTests(unittest.IsolatedAsyncioTestCase):
         self.writer = self.scheduler.writer
         await self.scheduler.start()
 
-    async def test_valid_owner_stops_handler_then_deletes(self):
+    async def test_valid_owner_waits_for_handler_then_deletes(self):
         from test_tls_file_acl import protect_fixture
 
-        started, cancelled = asyncio.Event(), asyncio.Event()
+        started, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
         async def handler(_key):
             started.set()
-            try:
-                await asyncio.Event().wait()
-            finally:
-                cancelled.set()
+            await release.wait()
+            finished.set()
 
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
             parent, root = Path(directory), Path(directory) / "journal"
@@ -64,23 +63,27 @@ class DeletionQuiescedTests(unittest.IsolatedAsyncioTestCase):
                                                    csrf="invalid", event_id=self.event["event_id"], clock=lambda: 1017))
             self.assertFalse(self.latch.is_paused())
             self.assertFalse(self.scheduler.stopping.is_set())
-            self.assertTrue(await delete_quiesced(self.scheduler, self.latch, root=root, token=self.owner.token,
-                                                  csrf=self.owner.csrf, event_id=self.event["event_id"], clock=lambda: 1017))
-            self.assertTrue(cancelled.is_set())
+            deleting = asyncio.create_task(delete_quiesced(self.scheduler, self.latch, root=root, token=self.owner.token,
+                csrf=self.owner.csrf, event_id=self.event["event_id"], clock=lambda: 1017))
+            await asyncio.wait_for(self.scheduler.stopping.wait(), 2)
+            release.set()
+            self.assertTrue(await deleting)
+            self.assertTrue(finished.is_set())
             self.assertTrue(self.latch.is_paused())
             self.assertEqual((await self.counts(), len(load_store(root)[0])), ((0, 0), 1))
 
-    async def test_slow_cancellation_blocks_deletion_and_preserves_marker(self):
+    async def test_awaited_thread_blocks_deletion_and_preserves_marker(self):
         from test_tls_file_acl import protect_fixture
 
-        started, release = asyncio.Event(), asyncio.Event()
+        started, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+        def work():
+            started.set()
+            release.wait(5)
+            finished.set()
 
         async def handler(_key):
-            started.set()
-            try:
-                await asyncio.Event().wait()
-            except asyncio.CancelledError:
-                await release.wait()
+            await asyncio.to_thread(work)
 
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
             parent, root = Path(directory), Path(directory) / "journal"
@@ -88,7 +91,7 @@ class DeletionQuiescedTests(unittest.IsolatedAsyncioTestCase):
             protect_fixture(parent, root)
             initialize_store(root)
             await self.configure(root, handler)
-            await asyncio.wait_for(started.wait(), 2)
+            self.assertTrue(await asyncio.to_thread(started.wait, 2))
             try:
                 self.assertFalse(await delete_quiesced(self.scheduler, self.latch, root=root, token=self.owner.token,
                     csrf=self.owner.csrf, event_id=self.event["event_id"], clock=lambda: 1017, timeout=0.1))
@@ -99,3 +102,7 @@ class DeletionQuiescedTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
             self.assertTrue(await self.scheduler.quiesce(timeout=2))
+            self.assertTrue(finished.is_set())
+            self.assertTrue(await delete_quiesced(self.scheduler, self.latch, root=root, token=self.owner.token,
+                csrf=self.owner.csrf, event_id=self.event["event_id"], clock=lambda: 1017))
+            self.assertEqual((await self.counts(), len(load_store(root)[0])), ((0, 0), 1))
