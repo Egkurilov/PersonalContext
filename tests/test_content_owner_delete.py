@@ -39,7 +39,7 @@ class ContentOwnerDeleteTests(unittest.IsolatedAsyncioTestCase):
 
     def operation(self, root, event, csrf=None):
         return partial(delete_content_one, root=root, latch=self.latch, token=self.owner.token,
-                       csrf=self.owner.csrf if csrf is None else csrf, event_id=event, now=1017)
+                       csrf=self.owner.csrf if csrf is None else csrf, event_id=event, now=1017, clock=lambda: 1017)
 
     async def test_owner_removes_content_and_snapshot_reconciles(self):
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:

@@ -1,6 +1,7 @@
 """Owner-authorized content suppression; no HTTP or collector registration."""
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from personalcontext.auth.owner_sessions import authorize_mutation
@@ -15,7 +16,7 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 
 
 def delete_content_one(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, token: object,
-                       csrf: object, event_id: object, now: int) -> bool:
+                       csrf: object, event_id: object, now: int, clock: Callable[[], int]) -> bool:
     """The caller owns the writer and must first quiesce all handlers."""
     if (connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,)
             or not isinstance(event_id, str) or len(event_id) != 36):
@@ -54,10 +55,14 @@ def delete_content_one(connection: sqlite3.Connection, *, root: Path, latch: Cap
                 return False
             protected, _, _, checkpoint = _load_locked(root, expected_generation=generation[0])
             marker = content_marker(_open_key(protected), event_id, row[0], row[1])
+            checked_at = clock()
+            if (type(checked_at) is not int or checked_at < now
+                    or not authorize_mutation(connection, token, csrf, checked_at)):
+                return False
             _append_verified_marker(root, protected, checkpoint, marker)
         finally:
             connection.rollback()
-        _reconcile_locked(connection, root=root, expected_generation=generation[0], owner_time=now)
+        _reconcile_locked(connection, root=root, expected_generation=generation[0], owner_time=checked_at)
         if connection.execute("SELECT 1 FROM contents WHERE event_id=?", (event_id,)).fetchone() is not None:
             raise RuntimeError("Deletion recovery unavailable")
     if not latch.recovery_completed(recovery):
