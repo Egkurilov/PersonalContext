@@ -35,6 +35,7 @@ class ContentRetentionTests(unittest.IsolatedAsyncioTestCase):
 
             def insert(connection):
                 connection.execute("UPDATE events SET expires_at=99999999")
+                connection.execute("UPDATE events SET consent_scope='text' WHERE event_id=?", (first["event_id"],))
                 connection.execute("INSERT INTO contents(event_id,body,body_hash,received_at,expires_at,policy_version) "
                     "VALUES (?,?,?,?,?,?)", (first["event_id"], body, hashlib.sha256(body.encode()).digest(), 1016, 2000, 3))
 
@@ -54,6 +55,7 @@ class ContentRetentionTests(unittest.IsolatedAsyncioTestCase):
             first = await self.setup_journal_and_events(root)
             body = "Synthetic article"
             await self.writer.submit(lambda c: c.execute("UPDATE events SET expires_at=99999999"))
+            await self.writer.submit(lambda c: c.execute("UPDATE events SET consent_scope='text' WHERE event_id=?", (first["event_id"],)))
             await self.writer.submit(lambda c: c.execute(
                 "INSERT INTO contents(event_id,body,body_hash,received_at,expires_at,policy_version) VALUES (?,?,?,?,?,?)",
                 (first["event_id"], body, hashlib.sha256(body.encode()).digest(), 1016, 2000, 3)))

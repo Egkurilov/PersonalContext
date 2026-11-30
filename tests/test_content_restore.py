@@ -36,7 +36,18 @@ class ContentRestoreTests(unittest.TestCase):
     def test_event_marker_removes_content_and_parent_on_restore(self):
         self._exercise_restore(expired=False, event_marker=True)
 
-    def _exercise_restore(self, *, expired, event_marker=False):
+    def test_metadata_only_parent_cannot_restore_unmarked_content(self):
+        self._exercise_restore(expired=False, metadata_only=True)
+
+    def test_content_marker_removes_content_even_if_parent_has_metadata_scope(self):
+        self._exercise_restore(expired=False, metadata_only=True, marked_metadata=True)
+
+    def test_unmarked_text_and_ocr_content_restore(self):
+        for scope in ("text", "ocr"):
+            with self.subTest(scope=scope):
+                self._exercise_restore(expired=False, preserve_scope=scope)
+
+    def _exercise_restore(self, *, expired, event_marker=False, metadata_only=False, marked_metadata=False, preserve_scope=None):
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as temporary, patch.dict(os.environ, {"LOCALAPPDATA": temporary}):
             parent = Path(temporary)
             journal = parent / "PersonalContext" / "data" / "deletion"
@@ -51,6 +62,8 @@ class ContentRestoreTests(unittest.TestCase):
                 db.execute("PRAGMA foreign_keys=ON")
                 event = fixture.ContentLedgerMigrationTests.insert_event(self, db)
                 db.execute("UPDATE events SET expires_at=4102444800")
+                if not metadata_only:
+                    db.execute("UPDATE events SET consent_scope=?", (preserve_scope or "text",))
                 db.execute("INSERT INTO app_metadata(key,value) VALUES ('deletion:journal_generation',?)", (generation,))
                 body = "Synthetic article"
                 expiry = now - 1 if expired else now + 600
@@ -59,18 +72,19 @@ class ContentRestoreTests(unittest.TestCase):
                 db.commit()
                 backup = backup_database(db, path)
             destination = parent / "restored.db"
-            if expired:
+            if expired or (metadata_only and not marked_metadata):
                 with self.assertRaises(sqlite3.DatabaseError):
                     restore_backup(backup, destination)
                 self.assertFalse(destination.exists())
                 return
-            if event_marker:
-                append_identity(journal, event, source, source_key)
-            else:
-                append_content_identity(journal, event, source, source_key, expected_generation=generation)
+            if not preserve_scope:
+                if event_marker:
+                    append_identity(journal, event, source, source_key)
+                else:
+                    append_content_identity(journal, event, source, source_key, expected_generation=generation)
             restore_backup(backup, destination)
             with closing(sqlite3.connect(destination)) as db:
-                self.assertEqual(db.execute("SELECT count(*) FROM contents").fetchone(), (0,))
+                self.assertEqual(db.execute("SELECT count(*) FROM contents").fetchone(), (1 if preserve_scope else 0,))
                 self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone(), (0 if event_marker else 1,))
                 self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone(), (0 if event_marker else 1,))
                 self.assertEqual(db.execute("SELECT paused FROM capture_policy").fetchone(), (1,))
