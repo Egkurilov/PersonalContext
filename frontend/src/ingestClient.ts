@@ -1,0 +1,71 @@
+import type { paths } from "../../build/contracts/ingest";
+
+type Operation = paths["/api/v1/ingest/batch"]["post"];
+export type IngestBatch = Operation["requestBody"]["content"]["application/json"];
+export type IngestResult = Operation["responses"][200]["content"]["application/json"];
+
+const devicePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
+const limit = 1024 * 1024;
+
+async function readResponse(response: Response): Promise<unknown> {
+  if (response.status !== 200 || response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json"
+    || !response.body) throw new Error();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 16384) throw new Error();
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+
+function validateResult(value: unknown, count: number): IngestResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || Object.keys(value).sort().join(",") !== "codes,results" || !("results" in value) || !("codes" in value)
+    || !Array.isArray(value.results) || !Array.isArray(value.codes)
+    || value.results.length !== count || value.codes.length !== count) throw new Error();
+  for (let i = 0; i < count; i++) {
+    const result: unknown = value.results[i], code: unknown = value.codes[i];
+    if (!((result === "accepted" || result === "duplicate") && code === null)
+      && !(result === "conflict" && code === "identity_conflict")
+      && !(result === "rejected" && (code === "invalid_event" || code === "not_permitted" || code === "not_committed"))) {
+      throw new Error();
+    }
+  }
+  return value as IngestResult;
+}
+
+export async function sendIngestBatch(device: string, token: string, events: IngestBatch,
+                                      signal?: AbortSignal): Promise<IngestResult> {
+  try {
+    signal?.throwIfAborted();
+    if (!devicePattern.test(device) || !tokenPattern.test(token) || !Array.isArray(events)
+      || events.length < 1 || events.length > 100 || events.some((event) => !event || event.device_id !== device)) {
+      throw new Error();
+    }
+    const body = JSON.stringify(events);
+    const count = events.length;
+    if (new TextEncoder().encode(body).byteLength > limit) throw new Error();
+    const timeout = AbortSignal.timeout(15000);
+    const response = await fetch("/api/v1/ingest/batch", {
+      method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Device-Id": device },
+      body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    return validateResult(await readResponse(response), count);
+  } catch {
+    throw new Error("ingest unavailable");
+  }
+}

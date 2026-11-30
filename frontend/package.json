@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prebuild": "npm run generate:ingest",
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs && npm run test:ingest-types",
     "generate:ingest": "openapi-typescript ../schemas/ingest-openapi.v1.json --default-non-nullable false -o ../build/contracts/ingest.d.ts",

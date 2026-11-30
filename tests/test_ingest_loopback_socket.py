@@ -3,6 +3,7 @@
 import json
 import socket
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -98,10 +99,15 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             event.update(started_at=stamp, observed_at=stamp)
             forged = device | {"X-Device-Id": other["device_id"]}
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=forged).status_code, 401)
-            for expected in ("accepted", "duplicate"):
-                response = client.post("/api/v1/ingest/batch", json=[event], headers=device)
-                self.assertEqual(response.json()["results"], [expected])
-                self.assertNotIn("synthetic-pass", response.text)
+            node = subprocess.run(["node", "tests/support_ingest_node_client.mjs"],
+                                  input=json.dumps({"port": port, "device": first["device_id"],
+                                                    "token": first["token"], "event": event}),
+                                  capture_output=True, text=True, timeout=20, check=False)
+            self.assertEqual(node.returncode, 0, node.stderr)
+            self.assertEqual(json.loads(node.stdout), {"results": ["accepted"], "codes": [None]})
+            response = client.post("/api/v1/ingest/batch", json=[event], headers=device)
+            self.assertEqual(response.json()["results"], ["duplicate"])
+            self.assertNotIn("synthetic-pass", response.text)
             check_denial_and_expiry(self, app, client, owner, source, device, event, classified)
             self.assertEqual(client.post(f"/api/v1/devices/{first['device_id']}/revoke", headers=owner).status_code, 204)
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).status_code, 401)
