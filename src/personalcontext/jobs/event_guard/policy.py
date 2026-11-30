@@ -1,8 +1,10 @@
 """Revalidate stored event eligibility inside the final writer transaction."""
 
 import json
+import math
 import sqlite3
 from datetime import datetime
+from typing import Literal
 from urllib.parse import urlsplit
 
 from personalcontext.devices.scopes import INGEST
@@ -40,13 +42,28 @@ def _payload_allowed(kind: str, payload: str, context: SanitizerContext) -> bool
     return False
 
 
+def _job_allowed(status: object, attempts: object, retry_at: object, lease: object, until: object,
+                 token: object, instant: float, phase: str) -> bool:
+    if phase == "running":
+        return (status == "running" and isinstance(token, str) and bool(token) and lease == token
+                and (type(until) is int or type(until) is float) and instant < until <= 2**53 - 1)
+    if phase == "failed":
+        return (status == "failed" and type(attempts) is int and attempts == 5 and lease is None and until is None
+                and (type(retry_at) is int or type(retry_at) is float) and math.isfinite(retry_at) and retry_at >= 0)
+    if phase == "pending":
+        return (status == "pending" and type(attempts) is int and attempts == 0 and retry_at == 0
+                and lease is None and until is None)
+    return False
+
+
 def event_allowed(connection: sqlite3.Connection, gate: DeletionGate, latch: CaptureLatch,
-                  event_id: str, token: str, context: SanitizerContext, now: datetime) -> bool:
+                  event_id: str, token: str | None, context: SanitizerContext, now: datetime, *,
+                  phase: Literal["running", "failed", "pending"] = "running") -> bool:
     gate.require_binding(connection)
     row = connection.execute(
         "SELECT e.source_id,e.source_event_key,e.kind,e.policy_version,e.consent_scope,e.payload_json,"
         "e.received_at,e.expires_at,s.kind,s.paused,s.updated_at,d.scope_mask,d.revoked_at,"
-        "j.status,j.kind,j.lease_token,j.lease_until FROM events e "
+        "j.status,j.kind,j.lease_token,j.lease_until,j.attempts,j.retry_at FROM events e "
         "JOIN sources s ON s.source_id=e.source_id AND s.device_id=e.device_id "
         "JOIN devices d ON d.device_id=e.device_id JOIN jobs j ON j.idempotency_key=e.job_key "
         "WHERE e.event_id=? AND e.job_key=?", (event_id, "event:" + event_id),
@@ -54,7 +71,7 @@ def event_allowed(connection: sqlite3.Connection, gate: DeletionGate, latch: Cap
     if row is None:
         return False
     (source, source_key, kind, version, scope, payload, received, expires, source_kind, paused, updated,
-     mask, revoked, status, job_kind, lease_token, lease_until) = row
+     mask, revoked, status, job_kind, lease_token, lease_until, attempts, retry_at) = row
     try:
         instant = now.timestamp()
         if (now.tzinfo is None or now.utcoffset() is None or not 0 <= instant <= 2**53 - 1
@@ -63,9 +80,9 @@ def event_allowed(connection: sqlite3.Connection, gate: DeletionGate, latch: Cap
                 or type(mask) is not int or not 1 <= mask <= 7 or not mask & INGEST or revoked is not None
                 or (kind, source_kind) not in (("web_visit", "browser"), ("web_active", "browser"),
                                                ("app_active", "windows"), ("idle", "windows"), ("lock", "windows"))
-                or scope != "metadata" or status != "running" or job_kind != "event.normalize.v1"
-                or not isinstance(token, str) or not token or lease_token != token
-                or type(lease_until) not in (int, float) or not instant < lease_until <= 2**53 - 1
+                or scope != "metadata" or job_kind != "event.normalize.v1"
+                or (phase != "running" and kind in ("idle", "lock"))
+                or not _job_allowed(status, attempts, retry_at, lease_token, lease_until, token, instant, phase)
                 or gate.blocks_identity(event_id, source, source_key)):
             return False
     except (ValueError, TypeError, OverflowError, OSError):

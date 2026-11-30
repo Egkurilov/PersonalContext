@@ -20,6 +20,7 @@ from personalcontext.ingest.deletion.guarded_batch import submit_journal_guarded
 from personalcontext.ingest.deletion.store import append_identity, initialize_store
 from personalcontext.jobs import repository
 from personalcontext.jobs.event_guard.commit import submit_guarded_event_commit
+from personalcontext.jobs.event_guard.retry import retry_failed_event
 from personalcontext.privacy.policy_store import PolicyDraft, save_policy
 from personalcontext.privacy.sanitizer.rules import SanitizerContext
 from personalcontext.sources.registry import create_source, set_source_pause
@@ -65,6 +66,13 @@ class WindowsStateGuardTests(unittest.IsolatedAsyncioTestCase):
                     context, operation, root=root, clock=lambda: datetime.fromtimestamp(1017, UTC))
 
             self.assertTrue(await commit())
+            await self.writer.submit(lambda c: c.execute(
+                "UPDATE jobs SET status='failed',attempts=5,lease_token=NULL,lease_until=NULL"))
+            self.assertIsNone(await retry_failed_event(self.writer, self.latch, event["event_id"],
+                self.owner.token, self.owner.csrf, context, root=root, clock=lambda: datetime.fromtimestamp(1017, UTC)))
+            await self.writer.submit(lambda c: c.execute(
+                "UPDATE jobs SET status='running',attempts=?,lease_token=?,lease_until=?",
+                (claim[2], claim[3], 1076)))
             append_identity(root, event["event_id"], source.source_id, event["source_event_key"])
             self.assertIsNone(await commit())
             self.assertEqual(await self.writer.submit(lambda c: c.execute(
