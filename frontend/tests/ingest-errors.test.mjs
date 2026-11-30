@@ -34,8 +34,8 @@ test("server overload exposes a bounded delay without echoing response content",
   assert.deepEqual(error.retryAfter, { kind: "delay", seconds: 1 });
 });
 
-test("HTTP 429 and 5xx are retryable, other 4xx need action", async () => {
-  for (const status of [429, 500, 502, 503, 504]) {
+test("HTTP 408, 429 and 5xx are retryable, other 4xx need action", async () => {
+  for (const status of [408, 429, 500, 502, 503, 504]) {
     const error = await failure(new Response(null, { status }));
     assert.equal(error.kind, "retryable");
     assert.deepEqual(error.retryAfter, { kind: "none" });

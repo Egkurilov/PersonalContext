@@ -20,7 +20,11 @@ from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.ingest.deletion.guarded_batch import submit_journal_guarded_batch
 from personalcontext.ingest.transport.body import BodyLimitExceeded
 from personalcontext.ingest.transport.prefilter import prepare_authorized
-from personalcontext.ingest.transport.stream import CapturePaused, read_active_body
+from personalcontext.ingest.transport.stream import (
+    BodyReadTimeout,
+    CapturePaused,
+    read_active_body,
+)
 from personalcontext.ingest.visit.parse import InvalidBatch, parse
 from personalcontext.jobs.queue_admission import WriterOverloaded
 from personalcontext.privacy.policy_store import load_policy
@@ -93,6 +97,8 @@ async def ingest_batch(request: Request) -> Response:
         return JSONResponse(IngestBatchResult(results=results, codes=codes).model_dump(), headers={"Cache-Control": "no-store"})
     except BodyLimitExceeded:
         return error(413, "request_too_large")
+    except BodyReadTimeout:
+        return error(408, "request_timeout")
     except CapturePaused:
         return error(403, "capture_paused")
     except (InvalidBatch, ClientDisconnect):

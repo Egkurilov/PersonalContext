@@ -24,7 +24,7 @@ class IngestOpenApiTests(unittest.TestCase):
         self.assertTrue(route["requestBody"]["required"])
         self.assertEqual(route["security"], [{"deviceBearer": []}])
         self.assertIn("X-Device-Id", [p["name"] for p in route["parameters"] if p["required"]])
-        self.assertEqual(set(route["responses"]), {"200", "400", "401", "403", "413", "503"})
+        self.assertEqual(set(route["responses"]), {"200", "400", "401", "403", "408", "413", "503"})
         retry = route["responses"]["503"]["headers"]["Retry-After"]
         self.assertEqual(retry["schema"], {"type": "integer", "minimum": 1})
         self.assertNotEqual(retry.get("required"), True)

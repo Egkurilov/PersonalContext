@@ -39,7 +39,7 @@ function parseRetryAfter(value: string | null): RetryAfter {
 
 export function ingestResponseError(response: Response): IngestError {
   const status = response.status;
-  if (status === 429 || (status >= 500 && status <= 599)) {
+  if (status === 408 || status === 429 || (status >= 500 && status <= 599)) {
     return new IngestError("retryable", "unknown", status, parseRetryAfter(response.headers.get("Retry-After")));
   }
   if (status >= 400 && status <= 499) return new IngestError("action_required", "unknown", status);

@@ -30,6 +30,25 @@ test("retries the same snapshot with fresh permission and keeps per-item acknowl
   assert.ok(checks >= 3);
 });
 
+test("request timeout retries the unchanged batch with renewed authorization", async () => {
+  mock.method(Math, "random", () => 0);
+  const bodies = [];
+  let checks = 0;
+  const fetch = mock.method(globalThis, "fetch", async (_url, request) => {
+    bodies.push(request.body);
+    return bodies.length === 1 ? reply(408, { error: "request_timeout" })
+      : reply(200, { results: ["accepted"], codes: [null] });
+  });
+  const result = await sendIngestBatchWithRetry(device, token, [event()], options(new AbortController(), async () => {
+    checks++;
+    return true;
+  }));
+  assert.deepEqual(result.results, ["accepted"]);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(bodies[0], bodies[1]);
+  assert.ok(checks >= 3);
+});
+
 test("policy withdrawal during backoff stops before another request", async () => {
   mock.method(Math, "random", () => 0);
   let allowed = true;

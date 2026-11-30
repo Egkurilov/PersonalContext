@@ -24,7 +24,8 @@ def build_document():
     route["description"] = (
         "Currently disabled unless a trusted classifier is installed in process. "
         "The request schema describes structurally valid items; malformed items may be rejected individually. "
-        "An accepted result is returned only after commit. A body over 1 MiB is rejected. "
+        "An accepted result is returned only after commit. A body over 1 MiB is rejected; "
+        "an incomplete body exceeding the 30-second read deadline receives 408. "
         "Consent, device binding, privacy filtering and deletion checks are not expressible by this schema."
     )
     route["security"] = [{"deviceBearer": []}]
@@ -36,7 +37,7 @@ def build_document():
         "application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
     route["responses"] = {"200": {"description": "Ordered per-item results after processing.", "content": {
         "application/json": {"schema": {"$ref": "#/components/schemas/IngestBatchResult"}}}},
-        **{str(code): error for code in (400, 401, 403, 413, 503)}}
+        **{str(code): error for code in (400, 401, 403, 408, 413, 503)}}
     route["responses"]["503"] = {**error, "description": "Unavailable; overload may be retried after the indicated delay.",
         "headers": {"Retry-After": {"description": "Seconds to wait when rejected before queue admission.",
                                     "schema": {"type": "integer", "minimum": 1}}}}
