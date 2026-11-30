@@ -1,0 +1,34 @@
+"""Quiesce handlers before an owner suppresses event content."""
+
+import asyncio
+import sqlite3
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from personalcontext.ingest.deletion.content_delete import delete_content_one
+from personalcontext.ingest.deletion.quiesced import _authorized
+from personalcontext.jobs.scheduler import Scheduler
+from personalcontext.privacy.runtime.latch import CaptureLatch
+
+
+async def delete_content_quiesced(scheduler: Scheduler, latch: CaptureLatch, *, root: Path, token: object,
+                                  csrf: object, event_id: object, clock: Callable[[], int] | None = None,
+                                  timeout: float = 5) -> bool:
+    """Internal operation; detached or externally cancelled work needs separate guards."""
+    if (type(timeout) not in (int, float) or not 0 < timeout <= 30
+            or not isinstance(event_id, str) or len(event_id) != 36):
+        return False
+    now = clock or (lambda: int(time.time()))
+    try:
+        allowed = await asyncio.to_thread(_authorized, scheduler.writer.path, token, csrf, now())
+    except sqlite3.Error:
+        latch.pause()
+        raise RuntimeError("Deletion authorization unavailable") from None
+    if not allowed:
+        return False
+    latch.require_recovery()
+    if not await asyncio.to_thread(latch.drain, timeout) or not await scheduler.quiesce(timeout=timeout):
+        return False
+    return await scheduler.writer.submit(lambda connection: delete_content_one(
+        connection, root=root, latch=latch, token=token, csrf=csrf, event_id=event_id, now=now()))
