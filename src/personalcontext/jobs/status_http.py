@@ -5,6 +5,7 @@ import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Literal
 
 from fastapi import APIRouter, Request
@@ -12,13 +13,10 @@ from fastapi.responses import JSONResponse, Response
 
 from personalcontext.auth.http_routes import error
 from personalcontext.ingest.deletion.gate import DeletionGate
-from personalcontext.jobs.status_counts import (
-    STATES,
-    authorize_and_empty,
-    finish_snapshot,
-)
+from personalcontext.jobs.status_counts import STATES
 from personalcontext.jobs.status_flight import StatusFlight
 from personalcontext.jobs.status_snapshot import scan
+from personalcontext.jobs.status_writer import status_authorization, status_completion
 from personalcontext.jobs.writer import Writer
 
 router = APIRouter(prefix="/api/v1/jobs")
@@ -38,7 +36,7 @@ async def _guarded_count(writer: Writer, token: object, gate: DeletionGate) -> d
         snapshot = await asyncio.wrap_future(reader)
         if snapshot is None:
             return None
-        written = writer.submit_future(lambda c: finish_snapshot(c, token, int(time.time()), gate, snapshot))
+        written = writer.submit_future(partial(status_completion, token=token, gate=gate, snapshot=snapshot))
         flight.track(written)
         return await asyncio.wrap_future(written)
 
@@ -67,7 +65,7 @@ async def status(request: Request) -> Response:
 
     try:
         writer = request.app.state.scheduler.writer
-        authorized, empty = await writer.submit(lambda c: authorize_and_empty(c, token, int(time.time())))
+        authorized, empty = await writer.submit(partial(status_authorization, token=token))
         if not authorized:
             return error(401, "unauthorized")
         gate = DeletionGate(request.app.state.deletion_root, request.app.state.capture_latch)

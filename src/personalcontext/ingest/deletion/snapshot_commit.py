@@ -9,9 +9,11 @@ from personalcontext.ingest.deletion.binding import _BINDING
 from personalcontext.ingest.deletion.snapshot_scan import ReconciliationSnapshot
 from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
+from personalcontext.jobs.ledger_token import LedgerToken, token_unchanged
 
 
-def commit_snapshot(connection: sqlite3.Connection, *, root: Path, snapshot: ReconciliationSnapshot) -> int | None:
+def commit_snapshot(connection: sqlite3.Connection, *, root: Path, snapshot: ReconciliationSnapshot,
+                    token: LedgerToken | None = None) -> int | None:
     if connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
         raise ValueError("Deletion reconciliation unavailable")
     with protected_store(root):
@@ -22,8 +24,11 @@ def commit_snapshot(connection: sqlite3.Connection, *, root: Path, snapshot: Rec
         try:
             binding = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
             snapshot.connection.rollback()
-            version = snapshot.connection.execute("PRAGMA data_version").fetchone()[0]
-            if binding != (checkpoint.generation.hex(),) or version != snapshot.version:
+            if token is None:
+                unchanged = snapshot.connection.execute("PRAGMA data_version").fetchone()[0] == snapshot.version
+            else:
+                unchanged = token_unchanged(connection, token)
+            if binding != (checkpoint.generation.hex(),) or not unchanged:
                 connection.rollback()
                 return None
             for event, job in snapshot.remove:

@@ -27,7 +27,7 @@ class RetentionSnapshotWalTests(unittest.IsolatedAsyncioTestCase):
     counts = fixture.ExpireBatchTests.counts
     setup_journal_and_events = fixture.ExpireBatchTests.setup_journal_and_events
 
-    async def test_writes_grow_wal_snapshot_retries_and_checkpoint_completes(self):
+    async def test_unrecognized_writes_grow_wal_snapshot_retries_and_checkpoint_completes(self):
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
             root = Path(directory) / "journal"
             event = await self.setup_journal_and_events(root)

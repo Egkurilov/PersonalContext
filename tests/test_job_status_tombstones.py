@@ -94,7 +94,7 @@ class TombstonedJobStatusTests(unittest.TestCase):
             connection.commit()
             return finish_snapshot(connection, token, instant, gate, snapshot)
 
-        with patch("personalcontext.jobs.status_http.finish_snapshot", side_effect=revoke_before_read):
+        with patch("personalcontext.jobs.status_writer.finish_snapshot", side_effect=revoke_before_read):
             response = self.client.get("/api/v1/jobs/status")
         self.assertEqual(response.status_code, 401)
         self.assertNotIn("pending", response.text)

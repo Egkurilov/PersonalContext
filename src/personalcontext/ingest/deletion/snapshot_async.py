@@ -11,6 +11,7 @@ from personalcontext.ingest.deletion.snapshot_scan import (
     ReconciliationSnapshot,
     scan_snapshot,
 )
+from personalcontext.jobs.ledger_token import capture_token
 from personalcontext.jobs.writer import Writer
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
@@ -27,6 +28,7 @@ def _close(snapshot: ReconciliationSnapshot, _future: Future[int | None]) -> Non
 async def reconcile_snapshot(writer: Writer, *, root: Path, latch: CaptureLatch, generation: str,
                              identities: tuple[str, ...], recovery: int) -> None:
     for _ in range(3):
+        token = await writer.submit(capture_token)
         cancelled = threading.Event()
         task = asyncio.create_task(asyncio.to_thread(scan_snapshot, writer.path, root, cancelled, generation))
         try:
@@ -39,7 +41,7 @@ async def reconcile_snapshot(writer: Writer, *, root: Path, latch: CaptureLatch,
             snapshot.close()
             raise RuntimeError("Retention unavailable")
         try:
-            future: Future[int | None] = writer.submit_future(partial(commit_snapshot, root=root, snapshot=snapshot))
+            future: Future[int | None] = writer.submit_future(partial(commit_snapshot, root=root, snapshot=snapshot, token=token))
         except BaseException:
             snapshot.close()
             raise

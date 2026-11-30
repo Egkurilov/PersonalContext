@@ -18,19 +18,22 @@ from test_deletion_expire_batch import ExpireBatchTests
 from personalcontext.ingest.deletion.automatic import run_automatic_expiry
 from personalcontext.ingest.deletion.expire_batch import expire_batch
 from personalcontext.ingest.deletion.store import load_store
+from personalcontext.jobs.status_writer import status_authorization
 
 
 async def staged(case: ExpireBatchTests, root: Path) -> tuple[float, float, int]:
     delays: list[float] = []
     with (patch("personalcontext.ingest.deletion.automatic._wall_seconds", side_effect=[1999, 2059]),
-          patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=[1000, 1060, 1060])):
+          patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=[1000, 1060, 1060]),
+          patch("personalcontext.jobs.status_writer._now", return_value=1018)):
         if await run_automatic_expiry(case.writer, root=root, latch=case.latch):
             raise RuntimeError("Synthetic clock warmup failed")
         start = time.perf_counter()
         task = asyncio.create_task(run_automatic_expiry(case.writer, root=root, latch=case.latch))
         while not task.done():
             t0 = time.perf_counter()
-            await case.writer.submit(lambda connection: connection.execute("SELECT 1").fetchone())
+            if await case.writer.submit(partial(status_authorization, token=case.owner.token)) != (True, False):
+                raise RuntimeError("Synthetic status authorization failed")
             delays.append(time.perf_counter() - t0)
             await asyncio.sleep(0.1)
         if not await task:

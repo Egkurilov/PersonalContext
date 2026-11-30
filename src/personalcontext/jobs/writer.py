@@ -30,9 +30,10 @@ class Writer:
                 self.safety_failed.set()
 
     def _run(self) -> None:
+        from personalcontext.jobs.ledger_token import LedgerConnection, run_tracked
         connection = None
         try:
-            connection = sqlite3.connect(self.path, timeout=5)
+            connection = sqlite3.connect(self.path, timeout=5, factory=LedgerConnection)
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA busy_timeout=5000")
             connection.execute("PRAGMA synchronous=FULL")
@@ -57,7 +58,7 @@ class Writer:
                     if not future.set_running_or_notify_cancel():
                         continue
                     try:
-                        result = operation(connection)
+                        result = run_tracked(connection, operation)
                         if self.safety_failed.is_set():
                             raise RuntimeError("Writer safety unavailable")
                         connection.commit()

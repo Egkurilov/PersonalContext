@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from personalcontext.jobs import status_http
+from personalcontext.jobs import status_http, status_writer
 from personalcontext.jobs.writer import Writer
 from personalcontext.storage.initialize import initialize_database
 
@@ -63,7 +63,7 @@ class StatusShutdownTests(unittest.IsolatedAsyncioTestCase):
 
             try:
                 with (patch.object(status_http, "scan", return_value=object()),
-                      patch.object(status_http, "finish_snapshot", side_effect=blocked_finish)):
+                      patch.object(status_writer, "finish_snapshot", side_effect=blocked_finish)):
                     request = asyncio.create_task(status_http._guarded_count(writer, None, object()))
                     self.assertTrue(await asyncio.to_thread(started.wait, 5))
                     inner = next(iter(status_http._TASKS))

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from personalcontext.jobs import status_http
+from personalcontext.jobs import status_http, status_writer
 from personalcontext.jobs.writer import Writer
 from personalcontext.storage.initialize import initialize_database
 
@@ -29,7 +29,7 @@ class QueuedStatusCancellationTests(unittest.IsolatedAsyncioTestCase):
             try:
                 self.assertTrue(await asyncio.to_thread(started.wait, 5))
                 with (patch.object(status_http, "scan", return_value=object()),
-                      patch.object(status_http, "finish_snapshot") as finish):
+                      patch.object(status_writer, "finish_snapshot") as finish):
                     request = asyncio.create_task(status_http._guarded_count(writer, None, object()))
                     async with asyncio.timeout(5):
                         while writer.queue.qsize() == 0:

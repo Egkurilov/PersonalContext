@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import test_deletion_expire_batch as fixture
 
+from personalcontext.ingest.deletion import snapshot_commit
 from personalcontext.ingest.deletion.snapshot_async import reconcile_snapshot
-from personalcontext.ingest.deletion.snapshot_commit import commit_snapshot
 from personalcontext.ingest.deletion.snapshot_scan import scan_snapshot
 from personalcontext.ingest.deletion.store import append_identity
 
@@ -55,14 +55,15 @@ class RetentionSnapshotCancellationTests(unittest.IsolatedAsyncioTestCase):
             started, release = threading.Event(), threading.Event()
             recovery = self.latch.require_recovery()
             self.assertTrue(self.latch.drain())
-            def commit(_connection, *, root, snapshot):
+            original_load = snapshot_commit._load_locked
+            def load(path):
                 started.set()
                 if not release.wait(5):
                     raise RuntimeError("synthetic timeout")
-                return commit_snapshot(_connection, root=root, snapshot=snapshot)
+                return original_load(path)
             try:
                 with (patch("personalcontext.ingest.deletion.snapshot_async.scan_snapshot", return_value=snapshot),
-                      patch("personalcontext.ingest.deletion.snapshot_async.commit_snapshot", side_effect=commit)):
+                      patch("personalcontext.ingest.deletion.snapshot_commit._load_locked", side_effect=load)):
                     task = asyncio.create_task(reconcile_snapshot(self.writer, root=root, latch=self.latch,
                                                    generation="synthetic", identities=(event["event_id"],), recovery=recovery))
                     self.assertTrue(await asyncio.to_thread(started.wait, 5))

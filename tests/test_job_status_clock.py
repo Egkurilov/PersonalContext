@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from personalcontext.app import create_app
 from personalcontext.auth.bootstrap_store import issue_bootstrap
-from personalcontext.jobs import status_http
+from personalcontext.jobs import status_http, status_writer
 from personalcontext.storage.initialize import initialize_database
 
 ORIGIN = "http://127.0.0.1:17890"
@@ -52,9 +52,11 @@ class JobStatusClockTests(unittest.TestCase):
                 self.assertEqual(client.post("/api/v1/auth/login", json={"password": candidate}, headers=headers).status_code, 200)
                 saved_session = client.cookies.get("pc_session")
                 self.assertEqual(client.post("/api/v1/auth/login", json={"password": candidate}, headers=headers).status_code, 200)
-                with patch.object(status_http, "time", SimpleNamespace(time=lambda: now + 6)):
+                with (patch.object(status_http, "time", SimpleNamespace(time=lambda: now + 6)),
+                      patch.object(status_writer, "_now", return_value=now + 6)):
                     self.assertEqual(client.get("/api/v1/jobs/status").json()["pending"], 0)
             with TestClient(create_app(path), base_url=ORIGIN, client=("127.0.0.1", 1234)) as restarted:
                 restarted.cookies.set("pc_session", saved_session, domain="127.0.0.1", path="/")
-                with patch.object(status_http, "time", SimpleNamespace(time=lambda: now + 3)):
+                with (patch.object(status_http, "time", SimpleNamespace(time=lambda: now + 3)),
+                      patch.object(status_writer, "_now", return_value=now + 3)):
                     self.assertEqual(restarted.get("/api/v1/jobs/status").status_code, 503)

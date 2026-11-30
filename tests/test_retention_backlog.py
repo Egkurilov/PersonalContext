@@ -2,10 +2,12 @@
 
 import asyncio
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
 import uuid
+from contextlib import closing
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -62,7 +64,12 @@ class RetentionBacklogTests(unittest.IsolatedAsyncioTestCase):
                       patch("personalcontext.ingest.deletion.automatic._wall_seconds", return_value=2059)):
                     await scheduler.start()
                     async with asyncio.timeout(60):
-                        while await self.counts() != (1, 1):
+                        while True:
+                            with closing(sqlite3.connect(self.path)) as reader:
+                                counts = tuple(reader.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                                               for table in ("events", "jobs"))
+                            if counts == (1, 1):
+                                break
                             await asyncio.sleep(0.05)
                     self.assertEqual(len(load_store(root)[0]), 401)
                     self.assertTrue(self.latch.is_paused())
