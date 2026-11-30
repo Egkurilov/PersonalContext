@@ -28,7 +28,7 @@ class RetryAuditMigrationTests(unittest.TestCase):
             path = Path(directory) / "synthetic.db"
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0020",))
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0021",))
                 connection.execute("BEGIN IMMEDIATE")
                 record_audit(connection, "job_retry", "owner", 1000)
                 connection.commit()
@@ -36,7 +36,8 @@ class RetryAuditMigrationTests(unittest.TestCase):
                 command.downgrade(self.config(path), "0019")
             with closing(sqlite3.connect(path)) as connection:
                 self.assertEqual(connection.execute("SELECT event_type FROM security_audit").fetchall(), [("job_retry",)])
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0020",))
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0021",))
+                self.assertIsNotNone(connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contents'").fetchone())
 
     @unittest.skipUnless(sys.platform == "win32", "Windows DPAPI backup is required")
     def test_upgrade_from_0019_preserves_history_and_creates_backup(self):
@@ -53,6 +54,6 @@ class RetryAuditMigrationTests(unittest.TestCase):
                 connection.commit()
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0020",))
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone(), ("0021",))
                 self.assertEqual(connection.execute("SELECT event_type FROM security_audit").fetchall(), [("event_delete",)])
             self.assertEqual(len(list(parent.glob("synthetic.db.*.dpapi"))), 1)

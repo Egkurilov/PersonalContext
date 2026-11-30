@@ -6,6 +6,9 @@ from functools import partial
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
+from personalcontext.ingest.deletion.content_expire_markers import (
+    append_expired_content_locked,
+)
 from personalcontext.ingest.deletion.expire_batch import (
     MAX_BATCH,
     expire_batch,
@@ -59,7 +62,7 @@ def _automatic_expiry(connection: sqlite3.Connection, *, root: Path, latch: Capt
 
 
 def _prepare_scheduled(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch,
-                       now: int) -> tuple[str, tuple[str, ...], int] | None:
+                       now: int) -> tuple[str, tuple[str, ...], tuple[str, ...], int] | None:
     try:
         if not _ready(connection, now):
             return None
@@ -68,7 +71,9 @@ def _prepare_scheduled(connection: sqlite3.Connection, *, root: Path, latch: Cap
             return None
         with protected_store(root):
             generation, identities = append_expired_locked(connection, root=root, now=now, limit=MAX_BATCH)
-        return generation, identities, recovery
+            contents = append_expired_content_locked(connection, root=root, now=now, limit=MAX_BATCH - len(identities),
+                                                    generation=generation)
+        return generation, identities, contents, recovery
     except Exception:
         if not latch.is_paused():
             latch.pause()
@@ -79,6 +84,7 @@ async def run_automatic_expiry(writer: Writer, *, root: Path, latch: CaptureLatc
     stage = await writer.submit(partial(_prepare_scheduled, root=root, latch=latch, now=_wall_seconds()))
     if stage is None:
         return False
-    generation, identities, recovery = stage
-    await reconcile_snapshot(writer, root=root, latch=latch, generation=generation, identities=identities, recovery=recovery)
-    return len(identities) == MAX_BATCH
+    generation, identities, contents, recovery = stage
+    await reconcile_snapshot(writer, root=root, latch=latch, generation=generation, identities=identities,
+                             content_identities=contents, recovery=recovery)
+    return len(identities) + len(contents) == MAX_BATCH

@@ -43,7 +43,7 @@ class AuditMigrationTests(unittest.TestCase):
                 connection.commit()
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0020")
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0021")
                 self.assertFalse(load_policy(connection).paused)
                 self.assertIn("synthetic-source", load_policy(connection).allowed_sources)
                 self.assertEqual(connection.execute("SELECT count(*) FROM security_audit").fetchone()[0], 0)

@@ -1,4 +1,4 @@
-"""Verify a revision 0018 through 0020 journal before publishing a restored ledger."""
+"""Verify a revision 0018 through 0021 journal before publishing a restored ledger."""
 
 import os
 import sqlite3
@@ -18,7 +18,7 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
         if "events" not in tables:
             return  # Legacy schemas cannot contain ledger events; remain unbound after migration.
         if (not supported_tables(snapshot) or snapshot.execute("SELECT version_num FROM alembic_version").fetchall()
-                not in ([("0018",)], [("0019",)], [("0020",)])
+                not in ([("0018",)], [("0019",)], [("0020",)], [("0021",)])
                 or snapshot.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1").fetchone()):
             raise ValueError("Unsupported snapshot")
         row = snapshot.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
@@ -38,5 +38,7 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
         if now < 0 or snapshot.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<=? LIMIT 1",
                                        (now,)).fetchone():
             raise ValueError("Expired events need retention reconciliation")
+        if "contents" in tables and snapshot.execute("SELECT 1 FROM contents WHERE expires_at<=? LIMIT 1", (now,)).fetchone():
+            raise ValueError("Expired content needs retention reconciliation")
     except (KeyError, ValueError, OSError, sqlite3.Error):
         raise sqlite3.DatabaseError("Event restore requires deletion reconciliation") from None

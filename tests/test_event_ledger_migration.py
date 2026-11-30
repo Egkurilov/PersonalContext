@@ -22,7 +22,7 @@ class EventLedgerMigrationTests(unittest.TestCase):
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
                 connection.execute("PRAGMA foreign_keys=ON")
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0020")
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0021")
                 device, source, event = (str(uuid.uuid4()) for _ in range(3))
                 connection.execute("INSERT INTO devices(device_id,token_hash,scope_mask,created_at) VALUES (?,?,1,1)",
                                    (device, b"x" * 32))

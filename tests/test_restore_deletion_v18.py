@@ -90,5 +90,5 @@ class RestoreDeletionV18Tests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone(), (0,))
             initialize_database(destination)
             with closing(sqlite3.connect(destination)) as db:
-                self.assertEqual(db.execute("SELECT version_num FROM alembic_version").fetchone(), ("0020",))
+                self.assertEqual(db.execute("SELECT version_num FROM alembic_version").fetchone(), ("0021",))
                 self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone(), (0,))

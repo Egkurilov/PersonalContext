@@ -21,7 +21,7 @@ def delete_one(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatc
     connection.execute("BEGIN IMMEDIATE")
     try:
         if (not authorize_mutation(connection, token, csrf, now)
-                or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0020",)]
+                or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)]
                 or not supported_tables(connection)):
             return False
         generation = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()

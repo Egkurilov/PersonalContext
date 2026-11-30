@@ -32,7 +32,7 @@ class OwnerMigrationTests(unittest.TestCase):
                 connection.execute("INSERT INTO app_metadata(key,value) VALUES ('fixture','synthetic')")
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0020")
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0021")
                 self.assertEqual(connection.execute("SELECT value FROM app_metadata WHERE key='fixture'").fetchone()[0], "synthetic")
                 self.assertEqual(connection.execute("SELECT count(*) FROM owner_credentials").fetchone()[0], 0)
             backups = list(path.parent.glob("context.db.*.dpapi"))

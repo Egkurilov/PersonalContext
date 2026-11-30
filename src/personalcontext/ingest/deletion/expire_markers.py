@@ -12,7 +12,7 @@ def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: in
     """The caller holds the store lock until journal-backed reconciliation completes."""
     connection.execute("BEGIN IMMEDIATE")
     try:
-        if (connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0020",)]
+        if (connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)]
                 or not supported_tables(connection)):
             raise RuntimeError("Retention unavailable")
         binding = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()

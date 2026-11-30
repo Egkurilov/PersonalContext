@@ -8,6 +8,7 @@ from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING
 from personalcontext.ingest.deletion.checkpoint import Checkpoint
+from personalcontext.ingest.deletion.content_reconcile import content_removals
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import _identity_macs
 from personalcontext.ingest.deletion.schema_guard import supported_tables
@@ -23,6 +24,7 @@ class ReconciliationSnapshot:
     version: int
     checkpoint: Checkpoint = field(repr=False)
     remove: list[tuple[str, str]] = field(repr=False)
+    remove_content: list[str] = field(default_factory=list, repr=False)
 
     def close(self) -> None:
         self.connection.close()
@@ -42,7 +44,7 @@ def scan_snapshot(path: Path, root: Path, cancelled: threading.Event,
             binding = db.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
             if binding != (checkpoint.generation.hex(),):
                 raise ValueError("Deletion reconciliation unavailable")
-            if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0020",)] or not supported_tables(db):
+            if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)] or not supported_tables(db):
                 raise ValueError("Deletion reconciliation unavailable")
         if db.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
                       "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
@@ -67,7 +69,10 @@ def scan_snapshot(path: Path, root: Path, cancelled: threading.Event,
                 remove.append((event, job))
         if cancelled.is_set() or time.monotonic() >= deadline:
             raise RuntimeError("Deletion scan unavailable")
-        return ReconciliationSnapshot(db, version, checkpoint, remove)
+        content = content_removals(db, key, event_macs, source_macs)
+        if cancelled.is_set() or time.monotonic() >= deadline:
+            raise RuntimeError("Deletion scan unavailable")
+        return ReconciliationSnapshot(db, version, checkpoint, remove, content)
     except BaseException:
         db.close()
         raise

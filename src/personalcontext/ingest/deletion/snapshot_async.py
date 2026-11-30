@@ -26,7 +26,7 @@ def _close(snapshot: ReconciliationSnapshot, _future: Future[int | None]) -> Non
 
 
 async def reconcile_snapshot(writer: Writer, *, root: Path, latch: CaptureLatch, generation: str,
-                             identities: tuple[str, ...], recovery: int) -> None:
+                             identities: tuple[str, ...], recovery: int, content_identities: tuple[str, ...] = ()) -> None:
     for _ in range(3):
         token = await writer.submit(capture_token)
         cancelled = threading.Event()
@@ -37,7 +37,8 @@ async def reconcile_snapshot(writer: Writer, *, root: Path, latch: CaptureLatch,
             cancelled.set()
             task.add_done_callback(_discard)
             raise
-        if not set(identities).issubset(event for event, _job in snapshot.remove):
+        if (not set(identities).issubset(event for event, _job in snapshot.remove)
+                or not set(content_identities).issubset(snapshot.remove_content)):
             snapshot.close()
             raise RuntimeError("Retention unavailable")
         try:

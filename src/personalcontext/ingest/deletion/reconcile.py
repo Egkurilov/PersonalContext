@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 from personalcontext.audit.record import record_audit
+from personalcontext.ingest.deletion.content_reconcile import content_removals
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import _identity_macs
 from personalcontext.ingest.deletion.schema_guard import supported_tables
@@ -37,7 +38,7 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
     connection.execute("BEGIN IMMEDIATE")
     try:
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchall()
-        if revision not in ([("0018",)], [("0019",)], [("0020",)]) or not supported_tables(connection):
+        if revision not in ([("0018",)], [("0019",)], [("0020",)], [("0021",)]) or not supported_tables(connection):
             raise ValueError("Deletion reconciliation unavailable")
         if connection.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
                               "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
@@ -56,12 +57,16 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
                 if status == "running":
                     raise ValueError("Deletion reconciliation unavailable")
                 remove.append((event_id, job_key))
+        content = content_removals(connection, key, event_macs, source_macs) if revision == [("0021",)] else []
+        for event_id in content:
+            if connection.execute("DELETE FROM contents WHERE event_id=?", (event_id,)).rowcount != 1:
+                raise ValueError("Deletion reconciliation unavailable")
         for event_id, job_key in remove:
             if connection.execute("DELETE FROM events WHERE event_id=? AND job_key=?", (event_id, job_key)).rowcount != 1:
                 raise ValueError("Deletion reconciliation unavailable")
             if connection.execute("DELETE FROM jobs WHERE idempotency_key=?", (job_key,)).rowcount != 1:
                 raise ValueError("Deletion reconciliation unavailable")
-        if remove and revision in ([("0019",)], [("0020",)]):
+        if (remove or content) and revision in ([("0019",)], [("0020",)], [("0021",)]):
             record_audit(connection, "event_delete" if owner_time is not None else "deletion_recovery",
                          "owner" if owner_time is not None else "system", int(time.time()) if owner_time is None else owner_time)
         connection.commit()

@@ -18,9 +18,10 @@ _GENERATION = re.compile(r"[0-9a-f]{32}\Z")
 def empty_profile(connection: sqlite3.Connection) -> bool:
     """Check provisioning and binding conditions within a writer transaction."""
     return (connection.in_transaction
-            and connection.execute("SELECT version_num FROM alembic_version").fetchall() == [("0020",)]
+            and connection.execute("SELECT version_num FROM alembic_version").fetchall() == [("0021",)]
             and supported_tables(connection)
             and connection.execute("SELECT 1 FROM events LIMIT 1").fetchone() is None
+            and connection.execute("SELECT 1 FROM contents LIMIT 1").fetchone() is None
             and connection.execute("SELECT 1 FROM jobs LIMIT 1").fetchone() is None
             and connection.execute("SELECT 1 FROM app_metadata WHERE key=?", (_BINDING,)).fetchone() is None)
 
