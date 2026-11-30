@@ -63,7 +63,7 @@ class RestorePublicationRaceTests(unittest.TestCase):
 
     def test_marker_cannot_be_committed_between_reconciliation_and_publication(self):
         destination = self.parent / "restored.db"
-        def concurrent_marker(path, data):
+        def concurrent_marker(path, data, *, before_publish):
             with self.assertRaises(ValueError):
                 self.mark()
             code = ("import json,sys\nfrom pathlib import Path\n"
@@ -74,7 +74,7 @@ class RestorePublicationRaceTests(unittest.TestCase):
             child = subprocess.run([sys.executable, "-c", code], input=json.dumps([str(self.journal), self.event, self.source]),
                                    capture_output=True, text=True, timeout=20, check=False)
             self.assertEqual((child.returncode, child.stdout.strip()), (0, "blocked"))
-            publish_snapshot(path, data)
+            publish_snapshot(path, data, before_publish=before_publish)
         with patch("personalcontext.storage.restore.publish_snapshot", side_effect=concurrent_marker):
             restore_backup(self.backup, destination)
         with closing(sqlite3.connect(destination)) as db:

@@ -19,12 +19,12 @@ def restore_backup(backup: Path, destination: Path) -> None:
         if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise sqlite3.DatabaseError("Backup integrity check failed")
         reset_restored_access(snapshot)
-        with reconciled_snapshot(snapshot):
+        with reconciled_snapshot(snapshot) as check_expiry:
             snapshot.commit()
             if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("Restored snapshot integrity check failed")
             data = snapshot.serialize()
-            publish_snapshot(destination, data)
+            publish_snapshot(destination, data, before_publish=check_expiry)
 
 
 def main() -> None:

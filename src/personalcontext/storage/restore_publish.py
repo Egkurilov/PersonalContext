@@ -2,15 +2,17 @@
 
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from personalcontext.ingest.deletion.provision.directory import protected_directory
 from personalcontext.ingest.deletion.store_files import _protect
 
 
-def publish_snapshot(destination: Path, data: bytes) -> None:
+def publish_snapshot(destination: Path, data: bytes, *, before_publish: Callable[[], None] | None = None) -> None:
     """Use a private same-volume file and an atomic, non-replacing NTFS link."""
-    if not isinstance(destination, Path) or type(data) is not bytes or not data or not destination.name:
+    if (not isinstance(destination, Path) or type(data) is not bytes or not data or not destination.name
+            or (before_publish is not None and not callable(before_publish))):
         raise ValueError("Invalid restore destination")
     destination = destination.absolute()
     with protected_directory(destination.parent) as parent:
@@ -35,6 +37,8 @@ def publish_snapshot(destination: Path, data: bytes) -> None:
                     raise OSError("Restore write failed")
                 offset += written
             win32file.FlushFileBuffers(int(handle))
+            if before_publish is not None:
+                before_publish()
             os.link(temporary, target)
         finally:
             handle.Close()
