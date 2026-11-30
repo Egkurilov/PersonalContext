@@ -63,8 +63,8 @@ def main() -> None:
     parser.add_argument("--live", type=int, default=10000)
     parser.add_argument("--batch", type=int, choices=(100, 400), default=400)
     args = parser.parse_args()
-    if sys.platform != "win32" or not 0 <= args.live <= 100000:
-        parser.error("Windows and 0..100000 synthetic live rows are required")
+    if sys.platform != "win32" or not 0 <= args.live <= 900000:
+        parser.error("Windows and 0..900000 synthetic live rows are required")
     asyncio.run(measure(args.live, args.batch))
 
 
