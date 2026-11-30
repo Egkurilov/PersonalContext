@@ -58,6 +58,12 @@ class DeletionGate:
     def blocks(self, event: Event) -> bool:
         return self.blocks_identity(event.event_id, event.source_id, event.source_event_key)
 
+    def has_markers(self) -> bool:
+        if self._key is None:
+            self.latch.pause()
+            raise RuntimeError("Deletion journal unavailable")
+        return bool(self._events or self._sources)
+
     def blocks_identity(self, event_id: object, source_id: object, source_key: object) -> bool:
         if self._key is None:
             self.latch.pause()

@@ -17,7 +17,7 @@ ORIGIN = "http://127.0.0.1:17890"
 
 
 class JobStatusHttpTests(unittest.TestCase):
-    def test_expired_and_orphan_event_jobs_are_excluded(self):
+    def test_unbound_profile_with_event_jobs_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             candidate = secrets.token_urlsafe(18)
             path = Path(directory) / "context.db"
@@ -51,9 +51,7 @@ class JobStatusHttpTests(unittest.TestCase):
                 self.assertEqual(client.post("/api/v1/auth/bootstrap", json={"code": code, "password": candidate},
                                              headers=headers).status_code, 204)
                 self.assertEqual(client.post("/api/v1/auth/login", json={"password": candidate}, headers=headers).status_code, 200)
-                self.assertEqual(client.get("/api/v1/jobs/status").json(),
-                                 {"scope": "unexpired_event_normalization", "pending": 1,
-                                  "running": 1, "done": 1, "failed": 1})
+                self.assertEqual(client.get("/api/v1/jobs/status").status_code, 503)
 
     def test_status_is_owner_only_and_never_returns_job_identity(self):
         with tempfile.TemporaryDirectory() as directory:

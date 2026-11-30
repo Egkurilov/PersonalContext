@@ -7,11 +7,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from personalcontext.auth.http_routes import error
-from personalcontext.auth.owner_sessions import session_active
-from personalcontext.jobs.status_clock import StatusClockError, observe_status_time
+from personalcontext.ingest.deletion.gate import DeletionGate
+from personalcontext.jobs.status_counts import (
+    STATES,
+    authorize_and_empty,
+    count_unmarked,
+)
 
 router = APIRouter(prefix="/api/v1/jobs")
-_STATES = ("pending", "running", "done", "failed")
 
 
 @router.get("/status", response_model=None)
@@ -20,20 +23,15 @@ async def status(request: Request) -> Response:
         return error(400, "invalid_request")
     token = request.cookies.get("pc_session")
 
-    def read(connection: sqlite3.Connection) -> dict[str, int] | None:
-        now = int(time.time())
-        connection.execute("BEGIN IMMEDIATE")
-        if not session_active(connection, token, now):
-            return None
-        observe_status_time(connection, now)
-        return {state: connection.execute("SELECT count(*) FROM jobs j JOIN events e ON e.job_key=j.idempotency_key "
-                                          "WHERE j.status=? AND j.kind='event.normalize.v1' AND e.expires_at>?",
-                                          (state, now)).fetchone()[0]
-                for state in _STATES}
-
     try:
-        counts = await request.app.state.scheduler.writer.submit(read)
-    except (sqlite3.Error, RuntimeError, StatusClockError):
+        writer = request.app.state.scheduler.writer
+        authorized, empty = await writer.submit(lambda c: authorize_and_empty(c, token, int(time.time())))
+        if not authorized:
+            return error(401, "unauthorized")
+        gate = DeletionGate(request.app.state.deletion_root, request.app.state.capture_latch)
+        counts = (dict.fromkeys(STATES, 0) if empty else
+                  await writer.submit(lambda c: count_unmarked(c, token, int(time.time()), gate)))
+    except (sqlite3.Error, RuntimeError, ValueError):
         return error(503, "unavailable")
     if counts is None:
         return error(401, "unauthorized")
