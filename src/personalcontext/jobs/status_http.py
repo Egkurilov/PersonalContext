@@ -2,7 +2,9 @@
 
 import asyncio
 import sqlite3
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from fastapi import APIRouter, Request
@@ -15,9 +17,46 @@ from personalcontext.jobs.status_counts import (
     authorize_and_empty,
     finish_snapshot,
 )
+from personalcontext.jobs.status_flight import StatusFlight
 from personalcontext.jobs.status_snapshot import scan
+from personalcontext.jobs.writer import Writer
 
 router = APIRouter(prefix="/api/v1/jobs")
+_SLOT = threading.BoundedSemaphore(1)
+_READER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="status-reader")
+_TASKS: set[asyncio.Task[dict[str, int] | Literal["expired"] | None]] = set()
+
+
+async def _guarded_count(writer: Writer, token: object, gate: DeletionGate) -> dict[str, int] | Literal["expired"] | None:
+    if not _SLOT.acquire(blocking=False):
+        raise RuntimeError("Status reader busy")
+    flight = StatusFlight(_SLOT)
+
+    async def work() -> dict[str, int] | Literal["expired"] | None:
+        reader = _READER.submit(scan, writer.path, token, int(time.time()), gate)
+        flight.track(reader)
+        snapshot = await asyncio.wrap_future(reader)
+        if snapshot is None:
+            return None
+        written = writer.submit_future(lambda c: finish_snapshot(c, token, int(time.time()), gate, snapshot))
+        flight.track(written)
+        return await asyncio.wrap_future(written)
+
+    try:
+        task = asyncio.create_task(work())
+    except BaseException:
+        flight.finish()
+        raise
+    _TASKS.add(task)
+
+    def done(completed: asyncio.Task[dict[str, int] | Literal["expired"] | None]) -> None:
+        _TASKS.discard(completed)
+        flight.finish()
+        if not completed.cancelled():
+            completed.exception()
+
+    task.add_done_callback(done)
+    return await asyncio.shield(task)
 
 
 @router.get("/status", response_model=None)
@@ -36,10 +75,7 @@ async def status(request: Request) -> Response:
         if empty:
             counts = dict.fromkeys(STATES, 0)
         else:
-            snapshot = await asyncio.to_thread(scan, writer.path, token, int(time.time()), gate)
-            if snapshot is None:
-                return error(401, "unauthorized")
-            counts = await writer.submit(lambda c: finish_snapshot(c, token, int(time.time()), gate, snapshot))
+            counts = await _guarded_count(writer, token, gate)
     except (sqlite3.Error, RuntimeError, ValueError):
         return error(503, "unavailable")
     if counts is None:

@@ -92,7 +92,7 @@ class Writer:
     async def start(self) -> None:
         await asyncio.wrap_future(self.ready)
 
-    async def submit(self, operation: Callable[[sqlite3.Connection], T]) -> T:
+    def submit_future(self, operation: Callable[[sqlite3.Connection], T]) -> Future[T]:
         future: Future[T] = Future()
         with self.lock:
             if self.safety_failed.is_set():
@@ -105,7 +105,10 @@ class Writer:
             except queue.Full as error:
                 self._fail_closed()
                 raise RuntimeError("Writer queue is full") from error
-        return await asyncio.wrap_future(future)
+        return future
+
+    async def submit(self, operation: Callable[[sqlite3.Connection], T]) -> T:
+        return await asyncio.wrap_future(self.submit_future(operation))
 
     async def close(self) -> None:
         with self.lock:
