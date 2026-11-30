@@ -3,16 +3,19 @@
 import os
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
-from personalcontext.ingest.deletion.reconcile import reconcile_ledger
+from personalcontext.ingest.deletion.reconcile import _reconcile_locked
 from personalcontext.ingest.deletion.schema_guard import supported_tables
+from personalcontext.ingest.deletion.store_guard import protected_store
 from personalcontext.storage.snapshot_leases.retire import retire_snapshot_leases
 
 
-def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
-    """Reject unsupported data and bind restore to the current protected journal."""
+def _prepare_snapshot(snapshot: sqlite3.Connection, locks: ExitStack) -> None:
+    """Reject unsupported data and hold the current journal until publication."""
     try:
         tables = {row[0] for row in snapshot.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "events" not in tables:
@@ -33,7 +36,8 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
             raise ValueError("Invalid references")
         retire_snapshot_leases(snapshot)
         root = Path(os.environ["LOCALAPPDATA"]) / "PersonalContext" / "data" / "deletion"
-        reconcile_ledger(snapshot, root=root, expected_generation=row[0])
+        locks.enter_context(protected_store(root))
+        _reconcile_locked(snapshot, root=root, expected_generation=row[0])
         now = int(time.time())
         if now < 0 or snapshot.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<=? LIMIT 1",
                                        (now,)).fetchone():
@@ -42,3 +46,11 @@ def reconcile_snapshot(snapshot: sqlite3.Connection) -> None:
             raise ValueError("Expired content needs retention reconciliation")
     except (KeyError, ValueError, OSError, sqlite3.Error):
         raise sqlite3.DatabaseError("Event restore requires deletion reconciliation") from None
+
+
+@contextmanager
+def reconciled_snapshot(snapshot: sqlite3.Connection) -> Iterator[None]:
+    """Keep the verified journal locked until the caller publishes or fails."""
+    with ExitStack() as locks:
+        _prepare_snapshot(snapshot, locks)
+        yield
