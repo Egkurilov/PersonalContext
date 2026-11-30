@@ -18,6 +18,7 @@ from personalcontext.contracts.ingest_result import IngestBatchResult, VisitResu
 from personalcontext.devices.scopes import INGEST, authorize_device
 from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.ingest.deletion.guarded_batch import submit_journal_guarded_batch
+from personalcontext.ingest.transport.admission import admit
 from personalcontext.ingest.transport.body import BodyLimitExceeded
 from personalcontext.ingest.transport.prefilter import prepare_authorized
 from personalcontext.ingest.transport.stream import (
@@ -35,6 +36,10 @@ router = APIRouter(prefix="/api/v1/ingest")
 
 @router.post("/batch", response_model=None)
 async def ingest_batch(request: Request) -> Response:
+    return await admit(request, _ingest_batch)
+
+
+async def _ingest_batch(request: Request) -> Response:
     authorization = request.headers.getlist("authorization")
     device_ids = request.headers.getlist("x-device-id")
     if len(authorization) != 1 or not authorization[0].startswith("Bearer ") or len(device_ids) != 1:

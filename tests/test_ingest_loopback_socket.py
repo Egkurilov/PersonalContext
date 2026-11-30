@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 import test_ingest_transport_enabled as fixture
 import uvicorn
-from support_ingest_socket_batch import check_hundred_retries
+from support_ingest_socket_batch import check_hundred_retries, check_socket_timeout
 from support_ingest_socket_policy import check_denial_and_expiry
 from test_sources_http import CANDIDATE, ORIGIN
 from test_web_visit_ledger import synthetic_event
@@ -77,8 +77,7 @@ class IngestLoopbackSocketTests(unittest.TestCase):
 
     def exercise_socket(self, port, path, first, other, source, app, classified):
         stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-        event = synthetic_event(first["device_id"], source)
-        event.update(started_at=stamp, observed_at=stamp)
+        event = synthetic_event(first["device_id"], source) | {"started_at": stamp, "observed_at": stamp}
         event["payload"]["url"] = "https://" + "synthetic-user:synthetic-pass@" + "example.org/article?tracking=synthetic"
         device = {"Authorization": "Bearer " + first["token"], "X-Device-Id": first["device_id"]}
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"Host": "127.0.0.1:17890"},
@@ -93,6 +92,7 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             policy = {"version": 2, "paused": False, "ttl": 600, "allowed": [source], "denied": [],
                       "grants": [{"source": source, "scope": "metadata"}]}
             self.assertEqual(client.patch("/api/v1/privacy/policy", json=policy, headers=owner).status_code, 200)
+            check_socket_timeout(self, port, path, device, classified)
             stale = (datetime.now(UTC) - timedelta(seconds=2)).isoformat().replace("+00:00", "Z")
             event.update(started_at=stale, observed_at=stale)
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).json()["results"], ["rejected"])

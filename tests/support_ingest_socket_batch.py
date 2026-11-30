@@ -8,6 +8,9 @@ from contextlib import closing
 
 import httpx
 from support_ingest_socket_overload import check_node_overload
+from support_ingest_socket_timeout import check_slow_body as check_socket_timeout
+
+__all__ = ["check_hundred_retries", "check_socket_timeout"]
 
 
 def check_hundred_retries(test, port, path, device, event, app, enrolled):
