@@ -47,6 +47,8 @@ def scan_snapshot(path: Path, root: Path, cancelled: threading.Event,
         if db.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
                       "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
             raise ValueError("Deletion reconciliation unavailable")
+        if db.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
+            raise ValueError("Deletion reconciliation unavailable")
         event_macs = {marker.event_mac for marker in markers}
         source_macs = {marker.source_mac for marker in markers}
         rows = db.execute("SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "

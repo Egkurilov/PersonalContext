@@ -39,6 +39,21 @@ class RetentionSnapshotFailuresTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.to_thread(scan_snapshot, self.path, root, threading.Event())
             self.assertEqual(await self.counts(), (2, 2))
 
+    async def test_unmarked_running_job_started_after_marker_blocks_snapshot(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            root = Path(directory) / "journal"
+            await self.mark(root)
+            await self.writer.submit(lambda c: c.execute(
+                "UPDATE jobs SET status='running' WHERE idempotency_key=?", ("event:" + self.event["event_id"],)))
+            snapshot = None
+            try:
+                with self.assertRaises(ValueError):
+                    snapshot = await asyncio.to_thread(scan_snapshot, self.path, root, threading.Event())
+            finally:
+                if snapshot is not None:
+                    snapshot.close()
+            self.assertEqual(await self.counts(), (2, 2))
+
     async def test_job_delete_failure_rolls_back_event_delete(self):
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
             root = Path(directory) / "journal"
@@ -49,6 +64,26 @@ class RetentionSnapshotFailuresTests(unittest.IsolatedAsyncioTestCase):
             try:
                 with self.assertRaises(sqlite3.IntegrityError):
                     await self.writer.submit(partial(commit_snapshot, root=root, snapshot=snapshot))
+                self.assertEqual(await self.counts(), (2, 2))
+            finally:
+                snapshot.close()
+
+    async def test_unmarked_job_started_after_scan_invalidates_commit(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            root = Path(directory) / "journal"
+            await self.mark(root)
+            snapshot = await asyncio.to_thread(scan_snapshot, self.path, root, threading.Event())
+            try:
+                await self.writer.submit(lambda c: c.execute(
+                    "UPDATE jobs SET status='running' WHERE idempotency_key=?", ("event:" + self.event["event_id"],)))
+                self.assertIsNone(await self.writer.submit(partial(commit_snapshot, root=root, snapshot=snapshot)))
+                retry = None
+                try:
+                    with self.assertRaises(ValueError):
+                        retry = await asyncio.to_thread(scan_snapshot, self.path, root, threading.Event())
+                finally:
+                    if retry is not None:
+                        retry.close()
                 self.assertEqual(await self.counts(), (2, 2))
             finally:
                 snapshot.close()
