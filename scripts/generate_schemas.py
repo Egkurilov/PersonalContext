@@ -16,6 +16,7 @@ from personalcontext.contracts.ingest_result import IngestBatchResult
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.windows.model import AppActive
+from personalcontext.ingest.windows.state import WindowsState
 
 
 def main() -> None:
@@ -29,13 +30,14 @@ def main() -> None:
         ("web-visit", WebVisit),
         ("web-active", WebActive),
         ("app-active", AppActive),
+        ("windows-state", WindowsState),
         ("implemented-ingest-batch", ImplementedBatch),
         ("ingest-result", IngestBatchResult),
     )
     for name, contract in contracts:
         schema = TypeAdapter(contract).json_schema()
         schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
-        indent = None if name in ("web-visit", "web-active", "app-active", "implemented-ingest-batch") else 2
+        indent = None if name in ("web-visit", "web-active", "app-active", "windows-state", "implemented-ingest-batch") else 2
         (root / f"{name}.v1.schema.json").write_text(json.dumps(schema, indent=indent, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

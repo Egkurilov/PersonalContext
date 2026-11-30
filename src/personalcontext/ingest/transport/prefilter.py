@@ -15,6 +15,7 @@ from personalcontext.ingest.transport.sanitize_candidate import sanitize_candida
 from personalcontext.ingest.transport.stream import CapturePaused
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.windows.model import AppActive
+from personalcontext.ingest.windows.state import WindowsState
 from personalcontext.privacy.capture_policy import CaptureRequest
 from personalcontext.privacy.filters.store import load_filters
 from personalcontext.privacy.policy_store import load_policy
@@ -49,11 +50,13 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
             try:
                 if type(value) is not dict:
                     continue
-                event: WebVisit | WebActive | AppActive
+                event: WebVisit | WebActive | AppActive | WindowsState
                 if value.get("kind") == "web_active":
                     event = WebActive.model_validate(value)
                 elif value.get("kind") == "app_active":
                     event = AppActive.model_validate(value)
+                elif value.get("kind") in ("idle", "lock"):
+                    event = WindowsState.model_validate(value)
                 else:
                     event = WebVisit.model_validate(value)
                 if event.device_id != device_id:
@@ -62,7 +65,7 @@ def _prepare_locked(connection: sqlite3.Connection, values: list[object], *, tok
                 continue
             if gate.blocks(event):
                 continue
-            kind = "windows" if isinstance(event, AppActive) else "browser"
+            kind = "windows" if isinstance(event, (AppActive, WindowsState)) else "browser"
             row = connection.execute("SELECT kind FROM sources WHERE source_id=? AND device_id=?",
                                      (event.source_id, device_id)).fetchone()
             if row != (kind,):

@@ -40,8 +40,9 @@ class MixedSourceBatchTests(unittest.IsolatedAsyncioTestCase):
                                              source_id=source, expected_revision=1, paused=False, now=1014))
         browser = synthetic_event(device.device_id, self.source)
         foreground = windows_event(device.device_id, windows.source_id)
-        values = [(browser if n % 2 == 0 else foreground) | {"event_id": str(uuid.uuid4()),
-                                                               "source_event_key": f"synthetic-{n}"}
+        kinds = (browser, foreground, foreground | {"kind": "idle", "payload": {}},
+                 foreground | {"kind": "lock", "payload": {}})
+        values = [(kinds[n % len(kinds)]) | {"event_id": str(uuid.uuid4()), "source_event_key": f"synthetic-{n}"}
                   for n in range(100)]
         context = SanitizerContext(allowed_domains=frozenset({"example.org"}), allowed_apps=frozenset({"reader.exe"}),
                                    private=False, sensitivity="ordinary")

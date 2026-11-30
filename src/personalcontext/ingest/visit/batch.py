@@ -17,6 +17,8 @@ from personalcontext.ingest.visit.parse import InvalidBatch
 from personalcontext.ingest.visit.parse import parse as _parse
 from personalcontext.ingest.windows.model import AppActive
 from personalcontext.ingest.windows.record import record_app
+from personalcontext.ingest.windows.state import WindowsState
+from personalcontext.ingest.windows.state_record import record_state
 from personalcontext.jobs.capture_commit import submit_capture
 from personalcontext.jobs.writer import Writer
 from personalcontext.privacy.capture_policy import CaptureRequest
@@ -38,9 +40,9 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
         raise
     if not values:
         return []
-    events: list[WebVisit | WebActive | AppActive | None] = []
+    events: list[WebVisit | WebActive | AppActive | WindowsState | None] = []
     for value in values:
-        event: WebVisit | WebActive | AppActive | None
+        event: WebVisit | WebActive | AppActive | WindowsState | None
         try:
             if type(value) is not dict:
                 event = None
@@ -48,6 +50,8 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
                 event = WebActive.model_validate(value)
             elif value.get("kind") == "app_active":
                 event = AppActive.model_validate(value)
+            elif value.get("kind") in ("idle", "lock"):
+                event = WindowsState.model_validate(value)
             else:
                 event = WebVisit.model_validate(value)
         except (ValidationError, ValueError, TypeError):
@@ -57,7 +61,7 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
         return ["rejected"] * len(events)
     now = clock or (lambda: datetime.now(UTC))
     authorized: list[CaptureRequest] = []
-    checked: list[WebVisit | WebActive | AppActive] = []
+    checked: list[WebVisit | WebActive | AppActive | WindowsState] = []
 
     def allowed(connection: sqlite3.Connection, request: CaptureRequest) -> bool:
         return device_policy_allows(connection, token=token, device_id=device_id, request=request,
@@ -77,7 +81,8 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
             current = current_request(connection, request)
             outcome = None
             if current and allowed(connection, current):
-                outcome = (record_app(connection, event, current, context, latch, now) if isinstance(event, AppActive)
+                outcome = (record_state(connection, event, current, now) if isinstance(event, WindowsState)
+                           else record_app(connection, event, current, context, latch, now) if isinstance(event, AppActive)
                            else _record(connection, event, current, context, latch, now))
             results.append(outcome if outcome is not None else "rejected")
             if outcome is not None:

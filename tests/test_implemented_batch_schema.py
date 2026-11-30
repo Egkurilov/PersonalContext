@@ -25,10 +25,11 @@ class ImplementedBatchSchemaTests(unittest.TestCase):
         validator = Draft202012Validator(schema, format_checker=FormatChecker())
         device, source = str(uuid.uuid4()), str(uuid.uuid4())
         visit, active, app = synthetic_event(device, source), active_event(device, source), windows_event(device, source)
-        self.assertTrue(validator.is_valid([visit, active, app]))
+        state = app | {"kind": "idle", "payload": {}}
+        self.assertTrue(validator.is_valid([visit, active, app, state, state | {"kind": "lock"}]))
         self.assertTrue(validator.is_valid([visit] * MAX_BATCH_ITEMS))
         self.assertFalse(validator.is_valid([visit] * (MAX_BATCH_ITEMS + 1)))
-        self.assertFalse(validator.is_valid([visit | {"kind": "idle"}]))
+        self.assertFalse(validator.is_valid([visit | {"kind": "note"}]))
         self.assertFalse(validator.is_valid([visit | {"payload": visit["payload"] | {"form": "synthetic"}}]))
         self.assertFalse(validator.is_valid({"events": [visit]}))
 

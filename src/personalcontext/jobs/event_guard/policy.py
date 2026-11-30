@@ -33,6 +33,8 @@ def _payload_allowed(kind: str, payload: str, context: SanitizerContext) -> bool
         if kind == "app_active" and set(data) == {"app", "title"}:
             app = sanitize_app(data, context)
             return bool(app and app.app == data["app"] and app.title == data["title"])
+        if kind in ("idle", "lock"):
+            return not data
     except (ValueError, TypeError, KeyError):
         return False
     return False
@@ -60,7 +62,7 @@ def event_allowed(connection: sqlite3.Connection, gate: DeletionGate, latch: Cap
                 or type(updated) is not int or not 0 <= updated <= received or type(paused) is not int or paused != 0
                 or type(mask) is not int or not 1 <= mask <= 7 or not mask & INGEST or revoked is not None
                 or (kind, source_kind) not in (("web_visit", "browser"), ("web_active", "browser"),
-                                               ("app_active", "windows"))
+                                               ("app_active", "windows"), ("idle", "windows"), ("lock", "windows"))
                 or scope != "metadata" or status != "running" or job_kind != "event.normalize.v1"
                 or not isinstance(token, str) or not token or lease_token != token
                 or type(lease_until) not in (int, float) or not instant < lease_until <= 2**53 - 1

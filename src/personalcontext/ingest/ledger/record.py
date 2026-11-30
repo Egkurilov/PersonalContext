@@ -12,9 +12,10 @@ from personalcontext.contracts.ingest_result import VisitResult as VisitResult  
 from personalcontext.ingest.active.model import WebActive
 from personalcontext.ingest.visit.model import WebVisit
 from personalcontext.ingest.windows.model import AppActive
+from personalcontext.ingest.windows.state import WindowsState
 from personalcontext.privacy.capture_policy import CaptureRequest
 
-Event = WebVisit | WebActive | AppActive
+Event = WebVisit | WebActive | AppActive | WindowsState
 _RETENTION = 90 * 86400
 _EPOCH = _instant("1970-01-01T00:00:00Z")
 
