@@ -22,8 +22,8 @@ class DeletionMarker:
     integrity_mac: bytes = field(repr=False)
 
 
-def deletion_marker(key: object, event_id: object, source_id: object, source_key: object) -> DeletionMarker:
-    """Compute identities from admitted metadata only; never include event content."""
+def _identity_macs(key: object, event_id: object, source_id: object, source_key: object) -> tuple[bytes, bytes]:
+    """Compute validated lookup identities; these are not authenticated markers."""
     if (type(key) is not bytes or len(key) != 32 or not isinstance(event_id, str)
             or not isinstance(source_id, str) or _ID.fullmatch(event_id) is None or _ID.fullmatch(source_id) is None
             or not isinstance(source_key, str) or _KEY.fullmatch(source_key) is None
@@ -31,6 +31,13 @@ def deletion_marker(key: object, event_id: object, source_id: object, source_key
         raise ValueError("Invalid deletion identity")
     event = hmac.digest(key, _EVENT_DOMAIN + UUID(event_id).bytes, hashlib.sha256)
     source = hmac.digest(key, _SOURCE_DOMAIN + UUID(source_id).bytes + source_key.encode("ascii"), hashlib.sha256)
+    return event, source
+
+
+def deletion_marker(key: object, event_id: object, source_id: object, source_key: object) -> DeletionMarker:
+    """Compute identities from admitted metadata only; never include event content."""
+    event, source = _identity_macs(key, event_id, source_id, source_key)
+    assert isinstance(key, bytes)
     integrity = hmac.digest(key, _MARKER_DOMAIN + event + source, hashlib.sha256)
     return DeletionMarker(event, source, integrity)
 

@@ -1,14 +1,39 @@
 """Only validated event identity is retained in keyed deletion markers."""
 
+import hashlib
+import hmac
 import secrets
 import unittest
 import uuid
 from dataclasses import replace
 
-from personalcontext.ingest.deletion.marker import deletion_marker, matches_marker
+from personalcontext.ingest.deletion.marker import (
+    _identity_macs,
+    deletion_marker,
+    matches_marker,
+)
 
 
 class DeletionMarkerTests(unittest.TestCase):
+    def test_matching_identities_preserve_marker_values_and_validation(self):
+        key = bytes(range(32))
+        event, source = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+        identities = _identity_macs(key, event, source, "synthetic-key")
+        self.assertEqual(identities, (
+            hmac.digest(key, b"PersonalContext/deletion/event/v1\x00" + uuid.UUID(event).bytes, hashlib.sha256),
+            hmac.digest(key, b"PersonalContext/deletion/source-key/v1\x00" + uuid.UUID(source).bytes
+                        + b"synthetic-key", hashlib.sha256)))
+        for first, second in ((event, source), (event.upper(), source.upper())):
+            marker = deletion_marker(key, first, second, "synthetic-key")
+            self.assertEqual(_identity_macs(key, first, second, "synthetic-key"),
+                             (marker.event_mac, marker.source_mac))
+        for args in ((b"bad", event, source, "synthetic-key"),
+                     (key, "bad", source, "synthetic-key"),
+                     (key, event, "bad", "synthetic-key"),
+                     (key, event, source, "password=synthetic")):
+            with self.subTest(case=args), self.assertRaises(ValueError):
+                _identity_macs(*args)
+
     def test_matches_either_identity_but_separates_sources_and_keys(self):
         key, other_key = secrets.token_bytes(32), secrets.token_bytes(32)
         event, other_event, source, other_source = (str(uuid.uuid4()) for _ in range(4))
