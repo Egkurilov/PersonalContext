@@ -31,11 +31,19 @@ class WindowsStateGuardTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = fixture.DeviceCaptureGuardTests.asyncSetUp
     asyncTearDown = fixture.DeviceCaptureGuardTests.asyncTearDown
 
-    async def test_state_job_commit_and_tombstone_recheck(self):
+    async def test_interval_job_commit_and_tombstone_recheck(self):
+        await self.exercise_job_commit_and_tombstone(False)
+
+    async def test_point_job_commit_and_tombstone_recheck(self):
+        await self.exercise_job_commit_and_tombstone(True)
+
+    async def exercise_job_commit_and_tombstone(self, point):
         device = self.devices[0]
         source = await self.writer.submit(partial(create_source, token=self.owner.token, csrf=self.owner.csrf,
             device_id=device.device_id, kind="windows", now=1010))
         event = windows_event(device.device_id, source.source_id) | {"kind": "lock", "payload": {}, "policy_version": 2}
+        if point:
+            event.update(granularity="point", ended_at=None, duration_ms=None)
         context = SanitizerContext(private=False, sensitivity="ordinary")
         with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
             parent, root = Path(directory), Path(directory) / "journal"

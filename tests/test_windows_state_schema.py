@@ -26,6 +26,14 @@ class WindowsStateSchemaTests(unittest.TestCase):
             self.assertTrue(validator.is_valid(event | {"kind": kind}))
         self.assertFalse(validator.is_valid(event | {"payload": {"title": "synthetic"}}))
         self.assertFalse(validator.is_valid(event | {"granularity": "point"}))
+        point = event | {"kind": "lock", "granularity": "point", "ended_at": None, "duration_ms": None}
+        self.assertTrue(validator.is_valid(point))
+        self.assertEqual(WindowsState.model_validate(point).granularity, "point")
+        for invalid in (point | {"kind": "idle"}, point | {"duration_ms": 0},
+                        point | {"ended_at": point["started_at"]}):
+            self.assertFalse(validator.is_valid(invalid))
+            with self.assertRaises(ValueError):
+                WindowsState.model_validate(invalid)
         self.assertFalse(validator.is_valid(event | {"provenance": event["provenance"] | {"collector": "browser"}}))
         self.assertTrue(validator.is_valid(event | {"duration_ms": 999}))
         with self.assertRaises(ValueError):
