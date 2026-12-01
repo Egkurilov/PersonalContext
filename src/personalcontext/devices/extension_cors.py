@@ -6,7 +6,11 @@ import time
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
-from personalcontext.devices.extension_origin import origin_approved, valid_origin
+from personalcontext.devices.extension_origin import (
+    origin_approved,
+    origin_has_revoked_device,
+    valid_origin,
+)
 
 _PATHS = {"/api/v1/devices/enroll": ("POST",), "/api/v1/device/heartbeat": ("POST",),
           "/api/v1/device/config": ("GET", "POST"), "/api/v1/device/revoke": ("POST",), "/api/v1/ingest/batch": ("POST",)}
@@ -31,7 +35,8 @@ async def extension_request(request: Request, origin: str) -> Response | None:
         return JSONResponse({"detail": "Invalid method"}, status_code=403)
     try:
         approved = await request.app.state.scheduler.writer.submit(
-            lambda connection: origin_approved(connection, origin, int(time.time())),
+            lambda connection: origin_approved(connection, origin, int(time.time())) or
+            (request.url.path == "/api/v1/device/revoke" and origin_has_revoked_device(connection, origin)),
         )
     except (AttributeError, RuntimeError, sqlite3.Error):
         approved = False

@@ -31,7 +31,7 @@ class ExtensionSelfRevokeTests(unittest.TestCase):
         result = self.client.post(PATH, json={"device_id": first["device_id"]}, headers=headers)
         self.assertEqual(result.status_code, 204)
         self.assertEqual(result.headers["cache-control"], "no-store")
-        self.assertNotEqual(self.client.post(PATH, json={"device_id": first["device_id"]}, headers=headers).status_code, 204)
+        self.assertEqual(self.client.post(PATH, json={"device_id": first["device_id"]}, headers=headers).status_code, 204)
         heartbeat = self.client.post("/api/v1/device/heartbeat", json={"device_id": second["device_id"]},
                                      headers={"Origin": ORIGIN, "Authorization": "Bearer " + second["token"]})
         self.assertEqual(heartbeat.status_code, 204)
