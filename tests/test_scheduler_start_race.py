@@ -13,6 +13,20 @@ from personalcontext.storage.initialize import initialize_database
 
 
 class SchedulerStartRaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_completed_writer_startup_error_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "synthetic.db"
+            initialize_database(path)
+            with patch("personalcontext.jobs.writer.sqlite3.connect", side_effect=sqlite3.OperationalError("synthetic")):
+                scheduler = Scheduler(path, {})
+                try:
+                    with self.assertRaises(sqlite3.OperationalError):
+                        await asyncio.wait_for(asyncio.wrap_future(scheduler.writer.ready), 2)
+                    with self.assertRaises(sqlite3.OperationalError):
+                        await scheduler.start()
+                finally:
+                    await scheduler.stop()
+
     async def test_real_writer_readiness_allows_one_concurrent_start(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "synthetic.db"

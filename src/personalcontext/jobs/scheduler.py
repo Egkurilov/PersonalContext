@@ -35,7 +35,7 @@ class Scheduler:
         self.maintenance: PeriodicMaintenance | None = None
 
     async def start(self) -> None:
-        if self.task is not None or self.stopping.is_set() or self.writer.closed:
+        if self.task is not None or self.stopping.is_set():
             raise RuntimeError("Scheduler cannot be restarted")
         await self.writer.start()
         if self.task is not None or self.stopping.is_set() or self.writer.closed:
