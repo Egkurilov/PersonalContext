@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, Response
 
 from personalcontext.auth.http_routes import check_origin, error
 from personalcontext.ingest.deletion.clock_recovery.latch import reserve, reserved
+from personalcontext.ingest.deletion.clock_recovery.lifecycle import mark_completed
 from personalcontext.ingest.deletion.clock_recovery.service import recover_clock
 from personalcontext.ingest.deletion.retention_clock import (
     RetentionClockError,
@@ -70,13 +71,14 @@ async def recover(request: Request) -> Response:
                 return error(503, "pause_pending")
             if not _clock_failed(request) or not reserved(latch, reservation):
                 return error(409, "conflict")
-            result = await scheduler.writer.submit_rejectable(partial(
+            future = scheduler.writer.submit_future_rejectable(partial(
                 recover_clock, root=request.app.state.deletion_root, latch=latch, reservation=reservation,
                 token=request.cookies.get("pc_session"), csrf=request.headers.get("x-csrf-token"),
                 clock=lambda: int(time.time()), monotonic=_monotonic_seconds))
+            future.add_done_callback(partial(mark_completed, request.app))
+            result = await asyncio.wrap_future(future)
     except (sqlite3.Error, RuntimeError, ValueError, OSError):
         return error(503, "unavailable")
     if result != "ok":
         return error(403 if result == "forbidden" else 409, result)
-    request.app.state.retention_clock_recovery_committed = True
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
