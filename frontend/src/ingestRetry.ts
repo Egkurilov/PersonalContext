@@ -1,5 +1,5 @@
 import { sendIngestBatch } from "./ingestClient.ts";
-import type { IngestBatch, IngestResult } from "./ingestClient.ts";
+import type { IngestBatch, IngestResult, IngestTarget } from "./ingestClient.ts";
 import { IngestError } from "./ingestClientError.ts";
 import { retryDelay } from "./ingestRetryDelay.ts";
 import { permitted, untilStopped, waitFor } from "./ingestRetryWait.ts";
@@ -9,6 +9,7 @@ export type IngestRetryOptions = {
   allowed: (signal: AbortSignal) => Promise<boolean>;
   maxAttempts?: number;
   maxElapsedMs?: number;
+  target?: IngestTarget;
 };
 
 // The caller must sanitize and attest the whole batch and link signal to pause/revocation.
@@ -16,14 +17,16 @@ export async function sendIngestBatchWithRetry(device: string, token: string, ev
                                                options: IngestRetryOptions): Promise<IngestResult> {
   let attempted = false;
   const outcome = () => attempted ? "unknown" : "not_sent";
-  let userSignal: AbortSignal, allowed: IngestRetryOptions["allowed"], attempts: number, budget: number;
+  let userSignal: AbortSignal, allowed: IngestRetryOptions["allowed"], attempts: number, budget: number, target: IngestTarget | undefined;
   try {
     userSignal = options.signal;
     allowed = options.allowed;
     attempts = options.maxAttempts ?? 5;
     budget = options.maxElapsedMs ?? 120000;
+    target = options.target;
     if (!(userSignal instanceof AbortSignal) || typeof allowed !== "function" || !Number.isInteger(attempts)
-      || attempts < 1 || attempts > 5 || !Number.isInteger(budget) || budget < 1000 || budget > 120000) throw new Error();
+      || attempts < 1 || attempts > 5 || !Number.isInteger(budget) || budget < 1000 || budget > 120000
+      || (target !== undefined && target !== "extension-loopback")) throw new Error();
   } catch {
     throw new IngestError("invalid", "not_sent");
   }
@@ -77,7 +80,7 @@ export async function sendIngestBatchWithRetry(device: string, token: string, ev
     if (before.remaining <= 0) throw last ?? interrupted();
     try {
       attempted = true;
-      const result = await untilStopped(sendIngestBatch(device, token, snapshot, signal), signal);
+      const result = await untilStopped(sendIngestBatch(device, token, snapshot, signal, target), signal);
       if (!result.finished) throw interrupted();
       return result.value;
     } catch (error) {

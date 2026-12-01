@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "PersonalContext",
+  "version": "0.1.0",
+  "description": "Локальное сопряжение с PersonalContext. Сбор активности выключен.",
+  "incognito": "not_allowed",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "pairing/background.mjs", "type": "module" },
+  "action": { "default_popup": "popup.html" }
+}

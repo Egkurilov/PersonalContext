@@ -23,9 +23,28 @@ jobs:
       - run: uv run python scripts/check_index.py
       - run: uv run ruff check src tests scripts
       - run: uv run mypy src/personalcontext
-      - run: uv run python -m unittest discover -s tests -v
       - run: npm ci --prefix frontend
+      - run: uv run python -m unittest discover -s tests -v
+      - run: uv run python scripts/smoke_extension_pairing_source.py
+      - if: runner.os == 'Windows'
+        run: uv run python scripts/smoke_extension_edge.py
+      - { if: "runner.os == 'Windows'", run: "uv run python scripts/smoke_queue_edge.py && uv run python scripts/smoke_queue_live.py" }
+      - run: node --test extensions/browser/core/activity/transition.test.mjs extensions/browser/core/activity/eligibility.test.mjs extensions/browser/core/activity/lifecycle.test.mjs extensions/browser/core/activity/eligibility-fence.test.mjs
+      - run: node --test extensions/browser/core/activity/utc.test.mjs
+      - run: node --test extensions/browser/core/activity/timed.test.mjs
+      - run: node --test extensions/browser/core/queue/outcome.test.mjs
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/transition.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/utc.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/timed.ts extensions/browser/core/activity/eligibility.ts extensions/browser/core/activity/lifecycle.ts extensions/browser/core/activity/enqueueObserved.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/outcome.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/storage.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/ack.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/gate.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/pending.ts
       - run: npm test --prefix frontend
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/delivery.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/retry.ts extensions/browser/core/activity/enqueueVisit.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/confirm.ts
       - run: npm run build --prefix frontend
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_fresh_clone.py
@@ -49,7 +68,6 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/package.ps1
-
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_frozen_repro.py
       - if: runner.os == 'Windows'
@@ -66,7 +84,6 @@ jobs:
         run: uv run python scripts/smoke_frozen_tls_settings.py
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_frozen_restore.py
-
       - if: runner.os == 'Windows'
         timeout-minutes: 20
         shell: pwsh

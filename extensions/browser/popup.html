@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PersonalContext</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <h1>PersonalContext</h1>
+  <p>Сбор активности выключен. Для локального подключения выдайте код в меню приложения «Сопрячь устройство».</p>
+  <p>Origin расширения: <code id="origin"></code></p>
+  <form id="pair">
+    <label for="code">Одноразовый код</label>
+    <input id="code" type="password" autocomplete="off" required minlength="43" maxlength="43">
+    <button type="submit">Подключить</button>
+  </form>
+  <button id="heartbeat" type="button">Проверить связь</button>
+  <button id="configuration" type="button">Проверить настройки сбора</button>
+  <button id="revoke" type="button">Отозвать доступ устройства</button>
+  <div id="revoke-confirmation" hidden>
+    <p>Отозвать доступ этого расширения? Уже сохранённые данные не удалятся.</p>
+    <button id="revoke-confirm" type="button">Подтвердить отзыв</button>
+    <button id="revoke-cancel" type="button">Отмена</button>
+  </div>
+  <button id="disconnect" type="button">Забыть подключение</button>
+  <p>После закрытия браузера потребуется новый код. Чтобы отозвать доступ на сервере, откройте список устройств в PersonalContext.</p>
+  <p id="status" role="status" aria-live="polite"></p>
+  <script type="module" src="popup.mjs"></script>
+</body>
+</html>

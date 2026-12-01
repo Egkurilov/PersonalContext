@@ -5,6 +5,7 @@ import { untilStopped } from "./ingestRetryWait.ts";
 type Operation = paths["/api/v1/ingest/batch"]["post"];
 export type IngestBatch = Operation["requestBody"]["content"]["application/json"];
 export type IngestResult = Operation["responses"][200]["content"]["application/json"];
+export type IngestTarget = "extension-loopback";
 
 const devicePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -54,13 +55,14 @@ function validateResult(value: unknown, count: number): IngestResult {
 }
 
 export async function sendIngestBatch(device: string, token: string, events: IngestBatch,
-                                      signal?: AbortSignal): Promise<IngestResult> {
+                                      signal?: AbortSignal, target?: IngestTarget): Promise<IngestResult> {
   let sent = false, received = false, unsettled = false;
   let timeout: AbortSignal | undefined;
   let responseError: IngestError | undefined;
   try {
     signal?.throwIfAborted();
-    if (!devicePattern.test(device) || !tokenPattern.test(token) || !Array.isArray(events)
+    if ((target !== undefined && target !== "extension-loopback")
+      || !devicePattern.test(device) || !tokenPattern.test(token) || !Array.isArray(events)
       || events.length < 1 || events.length > 100 || events.some((event) => !event || event.device_id !== device)) {
       throw new Error();
     }
@@ -70,7 +72,8 @@ export async function sendIngestBatch(device: string, token: string, events: Ing
     timeout = AbortSignal.timeout(15000);
     const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
     sent = true;
-    const pending = fetch("/api/v1/ingest/batch", {
+    const url = target === "extension-loopback" ? "http://127.0.0.1:17890/api/v1/ingest/batch" : "/api/v1/ingest/batch";
+    const pending = fetch(url, {
       method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Device-Id": device },
       body, signal: active,
