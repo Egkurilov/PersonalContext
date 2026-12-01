@@ -47,7 +47,8 @@ class PrivateListener:
     def healthy(self) -> bool:
         state = self.app.state
         return bool(getattr(state, "ready", False) and not self.writer.closed and not self.writer.safety_failed.is_set()
-                    and not state.scheduler.task.done() and not state.audit_housekeeping.task.done())
+                    and not state.scheduler.stopping.is_set() and not state.scheduler.task.done()
+                    and not state.audit_housekeeping.task.done())
 
     async def start(self, token: object, csrf: object, revision: object) -> str:
         generation = self.generation
@@ -88,6 +89,9 @@ class PrivateListener:
                 if status != "ok" or cancel.is_set():
                     listener.close()
                     return "conflict" if cancel.is_set() else status
+                if not self.healthy():
+                    listener.close()
+                    return "unavailable"
                 self.socket = listener
                 self.server = PrivateServer(config)
                 self.task = asyncio.create_task(self.server.serve(sockets=[listener]))
@@ -97,7 +101,7 @@ class PrivateListener:
                 if cancel.is_set():
                     await stop_locked(self)
                     return "conflict"
-                if not self.active():
+                if not self.active() or not self.healthy():
                     await stop_locked(self)
                     return "unavailable"
                 self.monitor = asyncio.create_task(monitor_listener(self, candidate.boundary))
