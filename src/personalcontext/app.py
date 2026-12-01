@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from personalcontext.api.lifecycle.shutdown import shutdown_app
 from personalcontext.api.routing.registry import register_routes
 from personalcontext.audit.retention import AuditHousekeeping
 from personalcontext.auth.owner_bootstrap import OwnerBootstrap
@@ -52,13 +53,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
         try:
             yield
         finally:
-            app.state.ready = False
-            app.state.capture_latch.pause()
-            await app.state.private_listener.stop()
-            await asyncio.to_thread(app.state.capture_latch.drain, 10)
-            await audit_housekeeping.stop()
-            await executor.close()
-            await scheduler.stop()
+            await shutdown_app(app, audit_housekeeping, executor, scheduler.stop)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.private_tls_dir = database_path.parent / "tls"
