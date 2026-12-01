@@ -23,6 +23,10 @@ from personalcontext.windows.setup_owner import OwnerSetupWindow
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--check-fts5"]:
+        from personalcontext.storage.fts5_probe import verify_fts5_runtime
+
+        return 0 if verify_fts5_runtime() else 1
     if sys.argv[1:] == ["--check-timezones"]:
         from personalcontext.ingest.visit.timezone_probe import verify_timezone_runtime
 

@@ -25,6 +25,7 @@ def main():
         timezone_env["LOCALAPPDATA"] = timezone_dir
         timezone_env["PYTHONTZPATH"] = ""
         subprocess.run([str(executable), "--check-timezones"], check=True, timeout=15, capture_output=True, env=timezone_env)
+        subprocess.run([str(executable), "--check-fts5"], check=True, timeout=15, capture_output=True, env=timezone_env)
         assert not (Path(timezone_dir) / "PersonalContext").exists()
     verify_frozen_python(executable)
     migrations = executable.parent / "_internal/personalcontext/migrations"
