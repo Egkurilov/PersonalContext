@@ -64,9 +64,13 @@ def sanitize_web(value: object, context: object) -> SanitizedWeb | None:
     if not {"url"} <= value.keys() or not value.keys() <= {"url", "title"}:
         return None
     title = value.get("title")
-    if title is not None and (not isinstance(title, str) or len(title) > 512
-                              or sanitize_text(title, 2048, allow_multiline=False) is None):
-        return None
+    clean_title = None
+    if title is not None:
+        if not isinstance(title, str) or len(title) > 512:
+            return None
+        clean_title = sanitize_text(title, 2048, allow_multiline=False)
+        if clean_title is None:
+            return None
     try:
         parts = urlsplit(normalize_url(value["url"]))
     except (TypeError, ValueError):
@@ -76,5 +80,6 @@ def sanitize_web(value: object, context: object) -> SanitizedWeb | None:
     path = _safe_path(parts.path)
     if path is None:
         return None
-    clean_title = sanitize_text(title, 2048, allow_multiline=False) if title is not None else None
+    if title is not None and type(title) is not str:
+        clean_title = sanitize_text(title, 2048, allow_multiline=False)
     return SanitizedWeb(urlunsplit((parts.scheme, parts.netloc, path, "", "")), clean_title)
