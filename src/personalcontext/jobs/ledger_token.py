@@ -45,6 +45,13 @@ class LedgerConnection(sqlite3.Connection):
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
 
+    @staticmethod
+    def _retention_status_only(action: int, first: str | None, second: str | None,
+                               database: str | None, source: str | None) -> int:
+        if action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE) and (first or "").lower() == "app_metadata":
+            return sqlite3.SQLITE_DENY
+        return LedgerConnection._status_only(action, first, second, database, source)
+
 
 @dataclass(frozen=True, repr=False)
 class LedgerToken:
@@ -80,6 +87,7 @@ def run_tracked[T](connection: sqlite3.Connection, operation: Callable[[sqlite3.
     from personalcontext.ingest.deletion.capacity_status.authorize import (
         authorize_capacity,
     )
+    from personalcontext.ingest.deletion.retention_status import retention_snapshot
     from personalcontext.ingest.deletion.snapshot_commit import commit_snapshot
     from personalcontext.jobs.status_writer import (
         status_authorization,
@@ -90,11 +98,13 @@ def run_tracked[T](connection: sqlite3.Connection, operation: Callable[[sqlite3.
     tracked.token_allowed = operation is capture_token
     function = operation.func if type(operation) is partial else None
     is_commit = function is commit_snapshot
-    is_status = function is status_authorization or function is status_completion or function is authorize_capacity
+    is_status = (function is status_authorization or function is status_completion
+                 or function is authorize_capacity or function is retention_snapshot)
     if not tracked.token_allowed and not is_commit and not is_status and function is not token_unchanged:
         tracked.ledger_epoch += 1
     if is_status:
-        sqlite3.Connection.set_authorizer(tracked, tracked._status_only)
+        authorizer = tracked._retention_status_only if function is retention_snapshot else tracked._status_only
+        sqlite3.Connection.set_authorizer(tracked, authorizer)
     try:
         return operation(connection)
     finally:

@@ -3,6 +3,7 @@ import { readConsent, withdrawConsent, type Consent } from "./consentApi";
 import { pauseCapture } from "./privacyPauseApi";
 import { SourceConsent } from "./SourceConsent";
 import { DeletionCapacity } from "./DeletionCapacity";
+import { RetentionStatus } from "./RetentionStatus";
 
 const labels: Record<string, string> = { metadata: "метаданные", text: "текст", ocr: "текст с экрана" };
 
@@ -68,5 +69,6 @@ export function ConsentPanel() {
       <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button></div>}
     {message && <p role="status">{message}</p>}
     <DeletionCapacity />
+    <RetentionStatus />
   </section>;
 }
