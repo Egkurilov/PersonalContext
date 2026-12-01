@@ -80,7 +80,9 @@ async def _update_policy(request: Request, *, registered: bool) -> Response:
         return error(503, "unavailable")
     if result.status != "ok":
         return failure(result)
-    healthy = not request.app.state.audit_housekeeping.task.done() and not request.app.state.scheduler.task.done()
+    scheduler = request.app.state.scheduler
+    healthy = (getattr(request.app.state, "ready", False) is True and not scheduler.stopping.is_set()
+               and not request.app.state.audit_housekeeping.task.done() and not scheduler.task.done())
     if (not draft.paused and healthy and not request.app.state.scheduler.writer.closed
             and not request.app.state.scheduler.writer.safety_failed.is_set() and latch.observe_time(int(time.time()))):
         latch.resume_if_unchanged(generation)

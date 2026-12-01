@@ -25,6 +25,8 @@ Security review must be repeated when new network transports, adapters, data
 flows or privileges are introduced. Remote HTTPS needs explicit private
 interface selection, trusted certificate validation, firewall restrictions,
 HTTPS-only peer/Host/Origin checks and Secure cookies before it can be enabled.
+An owner policy update must not resume the local latch once application shutdown
+or scheduler stopping begins, even if a running handler has not finished yet.
 Device and owner checks do not substitute for those requirements. The model
 server and database must not expose network listeners. Physical compromise,
 malware with the owner's privileges, backups already exported, and filesystem
