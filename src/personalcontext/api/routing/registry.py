@@ -23,6 +23,7 @@ from personalcontext.ingest.deletion.provision.http import (
 from personalcontext.ingest.deletion.retention_status import (
     router as retention_status_router,
 )
+from personalcontext.ingest.transport.confirm_http import router as confirm_router
 from personalcontext.ingest.transport.http import router as ingest_router
 from personalcontext.jobs.status_http import router as jobs_status_router
 from personalcontext.mcp_auth.http import router as mcp_auth_router
@@ -41,5 +42,5 @@ def register_routes(app: FastAPI) -> None:
     for router in (auth_router, rotation_router, audit_router, mcp_auth_router, device_router, device_access_router,
                    extension_router, privacy_router, filters_router, preview_router, config_router, sources_router,
                    private_settings_router, firewall_router, listener_router, jobs_status_router, deletion_provision_router, capacity_status_router,
-                   retention_status_router, clock_recovery_router, ingest_router):
+                   retention_status_router, clock_recovery_router, ingest_router, confirm_router):
         app.include_router(router)

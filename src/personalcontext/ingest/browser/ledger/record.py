@@ -22,7 +22,8 @@ __all__ = ["VisitResult", "_record_browser"]
 
 
 def _record_browser(connection: sqlite3.Connection, event: WebVisit | WebActive | MediaPlay, request: CaptureRequest,
-                    context: SanitizerContext, latch: CaptureLatch, clock: Callable[[], datetime]) -> VisitResult | None:
+                    context: SanitizerContext, latch: CaptureLatch, clock: Callable[[], datetime], *,
+                    insert: bool = True) -> VisitResult | None:
     info = preflight(connection, event, "browser", clock)
     if info is None:
         return None
@@ -35,4 +36,4 @@ def _record_browser(connection: sqlite3.Connection, event: WebVisit | WebActive 
         payload["foreground"] = True
     if isinstance(event, MediaPlay):
         payload.update(media_id=event.payload.media_id, author=event.payload.author)
-    return record_sanitized(connection, event, request, payload, *info)
+    return record_sanitized(connection, event, request, payload, *info, insert=insert)

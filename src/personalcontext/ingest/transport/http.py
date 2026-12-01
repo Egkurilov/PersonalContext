@@ -20,6 +20,7 @@ from personalcontext.ingest.deletion.gate import DeletionGate
 from personalcontext.ingest.deletion.guarded_batch import submit_journal_guarded_batch
 from personalcontext.ingest.transport.admission import admit
 from personalcontext.ingest.transport.body import BodyLimitExceeded
+from personalcontext.ingest.transport.confirm_response import confirmation_response
 from personalcontext.ingest.transport.prefilter import prepare_authorized
 from personalcontext.ingest.transport.stream import (
     BodyReadTimeout,
@@ -39,7 +40,7 @@ async def ingest_batch(request: Request) -> Response:
     return await admit(request, _ingest_batch)
 
 
-async def _ingest_batch(request: Request) -> Response:
+async def _ingest_batch(request: Request, *, confirm: bool = False) -> Response:
     authorization = request.headers.getlist("authorization")
     device_ids = request.headers.getlist("x-device-id")
     if len(authorization) != 1 or not authorization[0].startswith("Bearer ") or len(device_ids) != 1:
@@ -54,6 +55,7 @@ async def _ingest_batch(request: Request) -> Response:
         authorized = await writer.submit_rejectable(lambda c: authorize_device(c, token, device_id, INGEST, origin))
         if not authorized:
             return error(401, "unauthorized")
+
         def policy_ready(connection: sqlite3.Connection) -> str:
             policy = load_policy(connection)
             if policy is None:
@@ -61,7 +63,6 @@ async def _ingest_batch(request: Request) -> Response:
             if policy.paused or not policy_time_valid(latch, policy, datetime.now(UTC)):
                 return "paused"
             return "ok"
-
         state = await writer.submit_rejectable(policy_ready)
         if state != "ok":
             latch.pause()
@@ -71,7 +72,6 @@ async def _ingest_batch(request: Request) -> Response:
         if ticket is None:
             return error(403, "capture_paused")
         gate = DeletionGate(request.app.state.deletion_root, latch)
-
         def require_journal(connection: sqlite3.Connection) -> None:
             with gate.hold():
                 connection.execute("BEGIN IMMEDIATE")
@@ -90,17 +90,20 @@ async def _ingest_batch(request: Request) -> Response:
         indices, filtered, context, codes = await writer.submit_rejectable(lambda c: prepare_authorized(c, values, token=token,
             device_id=device_id, origin=origin, latch=latch, ticket=ticket, gate=gate, classifier=classifier))
         if not indices:
+            if confirm:
+                return confirmation_response([False] * len(values))
             response = IngestBatchResult(results=["rejected"] * len(values), codes=codes)
             return JSONResponse(response.model_dump(), headers={"Cache-Control": "no-store"})
         if context is None:
             return error(403, "classification_denied")
         selected = await submit_journal_guarded_batch(writer, latch, token, device_id, filtered, context,
-            root=request.app.state.deletion_root, origin=origin, _capture_ticket=ticket, _reject_overload=True)
+            root=request.app.state.deletion_root, origin=origin, _capture_ticket=ticket, _reject_overload=True, _confirm_only=confirm)
         results: list[VisitResult] = ["rejected"] * len(values)
         for index, result in zip(indices, selected, strict=True):
             results[index] = result
             codes[index] = "identity_conflict" if result == "conflict" else "not_committed" if result == "rejected" else None
-        return JSONResponse(IngestBatchResult(results=results, codes=codes).model_dump(), headers={"Cache-Control": "no-store"})
+        return (confirmation_response([result == "duplicate" for result in results]) if confirm else
+                JSONResponse(IngestBatchResult(results=results, codes=codes).model_dump(), headers={"Cache-Control": "no-store"}))
     except BodyLimitExceeded:
         return error(413, "request_too_large")
     except BodyReadTimeout:

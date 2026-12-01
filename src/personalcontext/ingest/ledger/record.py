@@ -47,7 +47,11 @@ def preflight(connection: sqlite3.Connection, event: Event, kind: str,
 
 
 def record_sanitized(connection: sqlite3.Connection, event: Event, request: CaptureRequest,
-                     payload: dict[str, str | bool | None], source_updated: int, received: int) -> VisitResult | None:
+                     payload: dict[str, str | bool | None], source_updated: int, received: int, *,
+                     insert: bool = True) -> VisitResult | None:
+    """The caller must enforce policy, source, classifier and journal checks."""
+    if type(insert) is not bool:
+        raise ValueError("Invalid ledger operation")
     if not connection.in_transaction:
         raise RuntimeError("Capture transaction required")
     clean = event.model_dump(mode="json", exclude={"payload"}) | {"payload": payload}
@@ -67,7 +71,7 @@ def record_sanitized(connection: sqlite3.Connection, event: Event, request: Capt
         if len(existing) == 1 and existing[0][:6] == expected:
             return "duplicate"
         return "conflict" if event.policy_version == request.policy_version else None
-    if event.policy_version != request.policy_version:
+    if not insert or event.policy_version != request.policy_version:
         return None
     policy = connection.execute("SELECT issued_at FROM capture_policy WHERE singleton=1 AND version=?",
                                 (event.policy_version,)).fetchone()
