@@ -70,6 +70,8 @@ class Writer:
                         try:
                             connection.rollback()
                         except sqlite3.Error as rollback_error:
+                            if not isinstance(error, sqlite3.Error):
+                                self._fail_closed()
                             future.set_exception(rollback_error)
                             return
                         future.set_exception(error)
