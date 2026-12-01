@@ -14,5 +14,8 @@ authorize a resend. The confirmation transaction is read-only and does not add
 events or jobs. Responses do not echo event content and are not cached.
 
 The TypeScript client validates response shape and bounds, and does not retry.
-Queue integration and actual browser/host acceptance are separate work; this
-endpoint does not enable activity collection or establish LAN device access.
+The dormant queue removes only positively confirmed immutable entries after
+rechecking authorization, epoch, claim, hashes and expiry. Unknown entries keep
+their prior state; confirmation itself never makes an entry eligible for replay.
+The queue and endpoint do not enable collection or establish LAN access.
+Actual browser/host acceptance remains open.
