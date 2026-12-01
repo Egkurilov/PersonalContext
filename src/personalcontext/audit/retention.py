@@ -24,10 +24,12 @@ def _monotonic() -> float:
     return time.monotonic()
 
 
-def prune_audit(connection: sqlite3.Connection, now: int) -> int:
+def prune_audit(connection: sqlite3.Connection, now: int, *, clock_guard: Callable[[], int] | None = None) -> int:
     if type(now) is not int or not 0 <= now <= 2**53 - 1:
         raise ValueError("Invalid audit clock")
     connection.execute("BEGIN IMMEDIATE")
+    if clock_guard is not None:
+        now = clock_guard()
     observe_cleanup_time(connection, now)
     return connection.execute("DELETE FROM security_audit WHERE id IN (SELECT id FROM security_audit "
                               "WHERE occurred_at < ? ORDER BY occurred_at,id LIMIT ?)", (now - RETENTION, _BATCH)).rowcount
@@ -56,7 +58,12 @@ class AuditHousekeeping:
         if type(wall) is not int or not 0 <= wall <= 2**53 - 1 or not math.isfinite(mono):
             raise ValueError("Invalid audit clock")
         await self.writer.submit(partial(check_audit_clock, now=wall))
-        self.task = asyncio.create_task(self._run(wall, mono), name="audit-retention")
+        fresh_wall, fresh_mono = self.clock(), _monotonic()
+        if (type(fresh_wall) is not int or not 0 <= fresh_wall <= 2**53 - 1 or not math.isfinite(fresh_mono)
+                or fresh_mono < mono or fresh_wall < wall
+                or fresh_wall - wall > fresh_mono - mono + _TOLERANCE):
+            raise ValueError("Invalid audit clock")
+        self.task = asyncio.create_task(self._run(fresh_wall, fresh_mono), name="audit-retention")
 
     async def _run(self, anchor_wall: int, anchor_mono: float) -> None:
         last_wall, last_mono = anchor_wall, anchor_mono
@@ -70,7 +77,20 @@ class AuditHousekeeping:
                         or wall - anchor_wall > mono - anchor_mono + _TOLERANCE):
                     raise RuntimeError("Audit clock unavailable")
                 if not warming or mono - anchor_mono >= _WARMUP:
-                    removed = await self.writer.submit(partial(prune_audit, now=wall))
+                    observed: list[tuple[int, float]] = []
+
+                    def clock_guard(*, scheduled_wall: int = wall, scheduled_mono: float = mono,
+                                    result: list[tuple[int, float]] = observed) -> int:
+                        current, current_mono = self.clock(), _monotonic()
+                        if (type(current) is not int or not 0 <= current <= 2**53 - 1 or not math.isfinite(current_mono)
+                                or current_mono < scheduled_mono or current < scheduled_wall
+                                or current - anchor_wall > current_mono - anchor_mono + _TOLERANCE):
+                            raise RuntimeError("Audit clock unavailable")
+                        result.append((current, current_mono))
+                        return current
+
+                    removed = await self.writer.submit(partial(prune_audit, now=wall, clock_guard=clock_guard))
+                    wall, mono = observed[0]
                     warming = False
                 last_wall, last_mono = wall, mono
         finally:
