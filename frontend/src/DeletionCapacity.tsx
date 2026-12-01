@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { readDeletionCapacity, type DeletionCapacity as Capacity } from "./deletionCapacityApi";
 
-export function DeletionCapacity() {
+export function DeletionCapacity({ revision }: { revision: number }) {
   const [capacity, setCapacity] = useState<Capacity | null>(null);
   const generation = useRef(0);
 
@@ -14,7 +14,7 @@ export function DeletionCapacity() {
       if (current === generation.current) setCapacity(null);
     }
   }
-  useEffect(() => { void refresh(); return () => { generation.current++; }; }, []);
+  useEffect(() => { setCapacity(null); void refresh(); return () => { generation.current++; }; }, [revision]);
 
   return <section aria-labelledby="deletion-capacity-title">
     <h3 id="deletion-capacity-title">Журнал удаления</h3>

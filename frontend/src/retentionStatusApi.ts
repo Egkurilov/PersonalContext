@@ -1,5 +1,20 @@
 export type RetentionStatus = "unconfigured" | "deferred" | "scheduled";
 
+export async function initializeDeletionJournal(): Promise<void> {
+  const csrfResponse = await fetch("/api/v1/auth/csrf", {
+    method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error",
+  });
+  if (!csrfResponse.ok) throw new Error("unavailable");
+  const value: unknown = await csrfResponse.json();
+  if (!value || typeof value !== "object" || !("csrf" in value) || typeof value.csrf !== "string"
+      || !/^[A-Za-z0-9_-]{43}$/.test(value.csrf)) throw new Error("unavailable");
+  const response = await fetch("/api/v1/privacy/deletion-journal", {
+    method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error",
+    headers: { "X-CSRF-Token": value.csrf },
+  });
+  if (!response.ok || response.status !== 204) throw new Error("unavailable");
+}
+
 export async function readRetentionStatus(): Promise<RetentionStatus> {
   const response = await fetch("/api/v1/privacy/retention/status", {
     cache: "no-store", credentials: "same-origin", redirect: "error",
