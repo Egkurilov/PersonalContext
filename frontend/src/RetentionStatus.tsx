@@ -7,11 +7,13 @@ export function RetentionStatus({ onJournalAttempt }: { onJournalAttempt: () => 
   const [eligibility, setEligibility] = useState<JournalEligibility | null | undefined>(undefined);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
   const generation = useRef(0);
 
   async function refresh() {
     const current = ++generation.current;
+    setRefreshing(true);
     setEligibility(undefined);
     setConfirm(false);
     try {
@@ -23,6 +25,8 @@ export function RetentionStatus({ onJournalAttempt }: { onJournalAttempt: () => 
       if (current === generation.current) { setStatus(value); setEligibility(eligible); }
     } catch {
       if (current === generation.current) setStatus(null);
+    } finally {
+      if (current === generation.current) setRefreshing(false);
     }
   }
   useEffect(() => { void refresh(); return () => { generation.current++; }; }, []);
@@ -65,6 +69,6 @@ export function RetentionStatus({ onJournalAttempt }: { onJournalAttempt: () => 
         <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button></div>}
     </>}
     {message && <p role="status">{message}</p>}
-    <button type="button" disabled={busy} onClick={() => void refresh()}>Обновить состояние очистки</button>
+    <button type="button" disabled={busy || refreshing} onClick={() => void refresh()}>Обновить состояние очистки</button>
   </section>;
 }
