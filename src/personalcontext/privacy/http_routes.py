@@ -37,6 +37,15 @@ async def get_policy(request: Request) -> Response:
 
 @router.patch("/policy", response_model=None)
 async def update_policy(request: Request) -> Response:
+    return await _update_policy(request, registered=False)
+
+
+@router.patch("/policy/registered", response_model=None)
+async def update_registered_policy(request: Request) -> Response:
+    return await _update_policy(request, registered=True)
+
+
+async def _update_policy(request: Request, *, registered: bool) -> Response:
     if not check_origin(request):
         return error(403, "forbidden")
     latch = request.app.state.capture_latch
@@ -49,6 +58,8 @@ async def update_policy(request: Request) -> Response:
     if parsed is None:
         return error(400, "invalid_request")
     version, draft = parsed
+    if registered and not draft.paused:
+        return error(400, "invalid_request")
     token, csrf = request.cookies.get("pc_session"), request.headers.get("x-csrf-token")
     try:
         if draft.paused:
@@ -62,6 +73,8 @@ async def update_policy(request: Request) -> Response:
             now = int(time.time())
             if not draft.paused and not latch.observe_time(now):
                 return PolicyResult("invalid")
+            if registered:
+                return save_policy(connection, token, csrf, version, draft, now=now, registered_only=True)
             return save_policy(connection, token, csrf, version, draft, now=now)
 
         result = await request.app.state.scheduler.writer.submit(save)

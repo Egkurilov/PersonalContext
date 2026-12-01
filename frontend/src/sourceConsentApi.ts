@@ -53,7 +53,7 @@ export async function savePausedSourcesConsent(policy: Consent, choices: SourceC
   const value: unknown = await refresh.json();
   if (!value || typeof value !== "object" || !("csrf" in value) || typeof value.csrf !== "string"
     || !/^[A-Za-z0-9_-]{43}$/.test(value.csrf)) throw new Error("unavailable");
-  const response = await fetch("/api/v1/privacy/policy", { method: "PATCH", cache: "no-store",
+  const response = await fetch("/api/v1/privacy/policy/registered", { method: "PATCH", cache: "no-store",
     headers: { "Content-Type": "application/json", "X-CSRF-Token": value.csrf },
     body: JSON.stringify({ version: policy.version, paused: true, ttl: 86400,
       allowed: choices.map(({ source }) => source.source_id), denied: policy.denied,
