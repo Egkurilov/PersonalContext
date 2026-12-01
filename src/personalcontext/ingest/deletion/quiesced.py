@@ -22,7 +22,8 @@ def _authorized(path: Path, token: object, csrf: object, now: int) -> bool:
 
 async def delete_quiesced(scheduler: Scheduler, latch: CaptureLatch, *, root: Path, token: object,
                           csrf: object, event_id: object, clock: Callable[[], int] | None = None,
-                          timeout: float = 5, expected_content: int | None = None) -> bool:
+                          timeout: float = 5, expected_content: int | None = None,
+                          expected_fingerprint: bytes | None = None) -> bool:
     """Not an HTTP API; detached tasks or blocking threads are not made safe here."""
     if (type(timeout) not in (int, float) or not 0 < timeout <= 30
             or not isinstance(event_id, str) or len(event_id) != 36):
@@ -40,7 +41,7 @@ async def delete_quiesced(scheduler: Scheduler, latch: CaptureLatch, *, root: Pa
         return False
     deleted = await scheduler.writer.submit(lambda connection: delete_one(
         connection, root=root, latch=latch, token=token, csrf=csrf, event_id=event_id, now=now(), clock=now,
-        expected_content=expected_content))
+        expected_content=expected_content, expected_fingerprint=expected_fingerprint))
     if not deleted:
         return False
     if not await resume_quiesced(scheduler, latch, latch.generation()):
