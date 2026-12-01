@@ -17,7 +17,8 @@ UtcTimestamp = Annotated[
 def _instant(value: str) -> Fraction:
     if re.fullmatch(UTC_PATTERN, value) is None:
         raise ValueError("Expected an ISO UTC timestamp")
-    whole = datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S")
+    # The strict UTC pattern above fixes the date/time layout before ISO parsing.
+    whole = datetime.fromisoformat(value[:19])
     elapsed = whole - datetime(1, 1, 1)
     seconds = elapsed.days * 86400 + elapsed.seconds
     fraction = value[19:].split("Z")[0].split("+")[0]
