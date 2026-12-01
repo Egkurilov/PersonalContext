@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "./synthetic_edge_cdp.mjs";
+import { exited, waitForCleanExit } from "./synthetic_queue_exit.mjs";
 
 let raw = "";
 for await (const chunk of process.stdin) raw += chunk;
@@ -41,7 +42,7 @@ async function openBrowser() {
 }
 
 async function stopFailed(browser) {
-  if (browser.exitCode !== null) return;
+  if (exited(browser)) return;
   if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(browser.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
   else browser.kill();
   await Promise.race([new Promise((resolve) => browser.once("exit", resolve)), pause(3000)]);
@@ -57,8 +58,7 @@ async function evaluate(cdp, action) {
 async function closeBrowser(session) {
   try { await session.cdp.command("Browser.close"); } catch { /* Browser may close before replying. */ }
   session.cdp.close();
-  if (session.browser.exitCode === null) await Promise.race([new Promise((resolve) => session.browser.once("exit", resolve)), pause(5000)]);
-  if (session.browser.exitCode === null) { await stopFailed(session.browser); throw new Error("Synthetic browser failed to exit"); }
+  try { await waitForCleanExit(session.browser); } catch (error) { await stopFailed(session.browser); throw error; }
   await pause(500);
 }
 

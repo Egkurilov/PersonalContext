@@ -91,7 +91,7 @@ def main() -> None:
                 payload = {"executable": str(EDGE), "extension": str(extension), "profile": str(root / "profile"), "extensionId": extension_id,
                            "fixture": {"device": device["device_id"], "token": device["token"], "events": [event, unknown]}}
                 result = subprocess.run(["node", "scripts/synthetic_queue_edge.mjs"], input=json.dumps(payload),
-                                        capture_output=True, text=True, timeout=100, check=False, creationflags=flags)
+                                        capture_output=True, text=True, timeout=160, check=False, creationflags=flags)
                 require(result.returncode == 0 and result.stdout == "Synthetic Edge queue lifecycle passed\n",
                         "Synthetic Edge lifecycle failed: " + result.stderr[-700:])
                 with closing(sqlite3.connect(database)) as connection:

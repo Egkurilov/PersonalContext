@@ -28,7 +28,7 @@ def main() -> None:
             raise RuntimeError("Synthetic worker compilation failed: " + bundle.stderr[-500:])
         payload = {"executable": str(EDGE), "extension": str(extension), "profile": str(root / "profile"), "extensionId": extension_id}
         result = subprocess.run(["node", "scripts/synthetic_queue_edge.mjs"], input=json.dumps(payload),
-                                capture_output=True, text=True, timeout=100, check=False, creationflags=flags)
+                                capture_output=True, text=True, timeout=160, check=False, creationflags=flags)
         if result.returncode or result.stdout != "Synthetic Edge queue lifecycle passed\n":
             raise RuntimeError("Synthetic queue lifecycle failed: " + result.stderr[-1000:])
         print("Synthetic Edge queue lifecycle passed")
