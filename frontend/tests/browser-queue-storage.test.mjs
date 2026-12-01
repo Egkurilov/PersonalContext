@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { indexedDB } from "fake-indexeddb";
 import { openQueue } from "../../extensions/browser/core/queue/storageDb.ts";
-import { enqueue, snapshot } from "../../extensions/browser/core/queue/storage.ts";
+import { enqueue as rawEnqueue, snapshot as rawSnapshot } from "../../extensions/browser/core/queue/storage.ts";
+import { authorizeQueue } from "../../extensions/browser/core/queue/gate.ts";
 
 const options = { maxBytes: 204, maxAgeMs: 100 };
 let counter = 0;
-const open = () => openQueue(indexedDB, `synthetic-queue-${++counter}`);
+const epochs = new WeakMap();
+const bind = async (db, now = 0) => { epochs.set(db, await authorizeQueue(db, now, options, 0)); return db; };
+const open = async () => bind(await openQueue(indexedDB, `synthetic-queue-${++counter}`));
+const enqueue = (db, value, now, opts) => rawEnqueue(db, value, now, opts, epochs.get(db));
+const snapshot = (db, now, opts) => rawSnapshot(db, now, opts, epochs.get(db));
 const item = (id, payload) => ({ id, payload });
 
 test("queue survives reopening and duplicate retry is idempotent", async () => {
@@ -16,7 +21,7 @@ test("queue survives reopening and duplicate retry is idempotent", async () => {
   assert.equal((await enqueue(db, item("event-a", "hello"), 11, options)).status, "duplicate");
   assert.equal((await enqueue(db, item("event-a", "other"), 12, options)).status, "conflict");
   db.close();
-  const reopened = await openQueue(indexedDB, name);
+  const reopened = await bind(await openQueue(indexedDB, name), 13);
   assert.deepEqual((await snapshot(reopened, 13, options)).items.map((x) => [x.id, x.payload]), [["event-a", "hello"]]);
   reopened.close();
 });
@@ -38,7 +43,7 @@ test("overflow evicts oldest entries and expiration drops entries at the boundar
 
 test("concurrent duplicate attempts serialize without creating extra entries", async () => {
   const db = await open();
-  const second = await openQueue(indexedDB, db.name);
+  const second = await bind(await openQueue(indexedDB, db.name));
   const result = await Promise.all([
     enqueue(db, item("event-a", "hello"), 10, options),
     enqueue(second, item("event-a", "hello"), 10, options),
@@ -78,7 +83,7 @@ test("capacity counts UTF-8 bytes and counters survive reopen", async () => {
   await enqueue(db, item("event-a", "яяяя"), 10, options);
   await enqueue(db, item("event-b", "123456789"), 11, options);
   db.close();
-  db = await openQueue(indexedDB, name);
+  db = await bind(await openQueue(indexedDB, name), 11);
   const result = await snapshot(db, 11, options);
   assert.deepEqual(result.items.map((x) => x.id), ["event-b"]);
   assert.equal(result.overflowTotal, 1);

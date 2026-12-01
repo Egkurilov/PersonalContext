@@ -6,7 +6,7 @@ import type { QueueItem } from "./storageScan.ts";
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 export type QueueOptions = { maxBytes: number; maxAgeMs: number };
-export type Meta = { last: number; expired: number; overflow: number; rejected: number };
+export type Meta = { last: number; expired: number; overflow: number; rejected: number; epoch: string | null; revocations: number };
 
 function validOptions(now: number, options: QueueOptions): boolean {
   return Number.isSafeInteger(now) && now >= 0 && !!options
@@ -23,12 +23,19 @@ export async function transaction<T>(db: IDBDatabase, now: number, options: Queu
   try {
     const metaStore = tx.objectStore("meta");
     const old: unknown = await requestResult(metaStore.get("state"));
-    const meta: Meta = old === undefined ? { last: now, expired: 0, overflow: 0, rejected: 0 } : old as Meta;
+    const meta: Meta = old === undefined ? { last: now, expired: 0, overflow: 0, rejected: 0, epoch: null, revocations: 0 } : old as Meta;
     if (meta && meta.rejected === undefined) meta.rejected = 0;
+    if (meta && meta.epoch === undefined && meta.revocations === undefined) {
+      meta.epoch = null;
+      meta.revocations = 0;
+    }
     if (!meta || !Number.isSafeInteger(meta.last) || meta.last > now || meta.last < 0
       || !Number.isSafeInteger(meta.expired) || meta.expired < 0
       || !Number.isSafeInteger(meta.overflow) || meta.overflow < 0
-      || !Number.isSafeInteger(meta.rejected) || meta.rejected < 0) throw new Error();
+      || !Number.isSafeInteger(meta.rejected) || meta.rejected < 0
+      || !Number.isSafeInteger(meta.revocations) || meta.revocations < 0
+      || !(meta.epoch === null || (typeof meta.epoch === "string"
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(meta.epoch)))) throw new Error();
     const result = await operation(tx.objectStore("items"), meta);
     if (!Number.isSafeInteger(meta.expired) || !Number.isSafeInteger(meta.overflow) || !Number.isSafeInteger(meta.rejected)) throw new Error();
     meta.last = now;
@@ -43,11 +50,11 @@ export async function transaction<T>(db: IDBDatabase, now: number, options: Queu
 }
 
 export async function enqueue(db: IDBDatabase, input: { id: string; payload: string }, now: number,
-  options: QueueOptions): Promise<{ status: "added" | "duplicate" | "conflict"; overflow: number }> {
-  const item: QueueItem = { id: input?.id, payload: input?.payload, created: now, generation: crypto.randomUUID() };
-  if (!validItem(item) || byteSize(item) > MAX_ITEM_BYTES || !validOptions(now, options)
-    || byteSize(item) > options.maxBytes) throw new Error("Queue unavailable");
+  options: QueueOptions, epoch: string): Promise<{ status: "added" | "duplicate" | "conflict"; overflow: number }> {
   return transaction(db, now, options, async (store, meta) => {
+    requireEpoch(meta, epoch);
+    const item: QueueItem = { id: input?.id, payload: input?.payload, created: now, generation: crypto.randomUUID() };
+    if (!validItem(item) || byteSize(item) > MAX_ITEM_BYTES || byteSize(item) > options.maxBytes) throw new Error();
     const before = await clean(store, now, options.maxAgeMs, options.maxBytes, 0);
     meta.expired += before.expired;
     meta.overflow += before.overflow;
@@ -64,10 +71,15 @@ export async function enqueue(db: IDBDatabase, input: { id: string; payload: str
   });
 }
 
-export async function snapshot(db: IDBDatabase, now: number, options: QueueOptions): Promise<{
+export function requireEpoch(meta: Meta, epoch: string): void {
+  if (typeof epoch !== "string" || meta.epoch === null || epoch !== meta.epoch) throw new Error();
+}
+
+export async function snapshot(db: IDBDatabase, now: number, options: QueueOptions, epoch: string): Promise<{
   items: QueueItem[]; expired: number; expiredTotal: number; overflowTotal: number; rejectedTotal: number;
 }> {
   return transaction(db, now, options, async (store, meta) => {
+    requireEpoch(meta, epoch);
     const removed = await clean(store, now, options.maxAgeMs, options.maxBytes, 0);
     meta.expired += removed.expired;
     meta.overflow += removed.overflow;

@@ -2,12 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { indexedDB } from "fake-indexeddb";
 import { openQueue } from "../../extensions/browser/core/queue/storageDb.ts";
-import { enqueue, snapshot } from "../../extensions/browser/core/queue/storage.ts";
-import { applyOutcome } from "../../extensions/browser/core/queue/ack.ts";
+import { enqueue as rawEnqueue, snapshot as rawSnapshot } from "../../extensions/browser/core/queue/storage.ts";
+import { applyOutcome as rawOutcome } from "../../extensions/browser/core/queue/ack.ts";
+import { authorizeQueue } from "../../extensions/browser/core/queue/gate.ts";
 
 const options = { maxBytes: 4000, maxAgeMs: 1000 };
 let counter = 0;
-const open = () => openQueue(indexedDB, `synthetic-ack-${++counter}`);
+const epochs = new WeakMap();
+const open = async () => {
+  const db = await openQueue(indexedDB, `synthetic-ack-${++counter}`);
+  epochs.set(db, await authorizeQueue(db, 0, options, 0));
+  return db;
+};
+const enqueue = (db, value, now, opts) => rawEnqueue(db, value, now, opts, epochs.get(db));
+const snapshot = (db, now, opts) => rawSnapshot(db, now, opts, epochs.get(db));
+const applyOutcome = (db, sent, response, now, opts) => rawOutcome(db, sent, response, now, opts, epochs.get(db));
 const response = { results: ["accepted", "duplicate", "rejected", "rejected", "conflict"],
   codes: [null, null, "invalid_event", "not_committed", "identity_conflict"] };
 
