@@ -63,3 +63,19 @@ class ClaimBacklogTests(unittest.TestCase):
                 connection.rollback()
                 self.assertEqual(connection.execute("SELECT idempotency_key,status FROM jobs ORDER BY idempotency_key").fetchall(),
                                  [("a", "pending"), ("b", "pending")])
+
+    def test_mutated_candidate_is_never_claimed_from_stale_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "jobs.db"
+            initialize_database(path)
+            with closing(sqlite3.connect(path)) as connection, patch.object(repository.time, "time", return_value=100):
+                connection.execute("INSERT INTO jobs(idempotency_key,kind,status,attempts) VALUES ('a','fixture','pending',5)")
+                connection.execute("INSERT INTO jobs(idempotency_key,kind,status,attempts) VALUES ('b','fixture','pending',0)")
+                connection.execute("CREATE TRIGGER mutate_b AFTER UPDATE ON jobs WHEN old.idempotency_key='a' "
+                                   "BEGIN UPDATE jobs SET status='done' WHERE idempotency_key='b'; END")
+                connection.commit()
+                with self.assertRaises(RuntimeError):
+                    repository.claim(connection, ("fixture",), 60)
+                connection.rollback()
+                self.assertEqual(connection.execute("SELECT idempotency_key,status FROM jobs ORDER BY idempotency_key").fetchall(),
+                                 [("a", "pending"), ("b", "pending")])
