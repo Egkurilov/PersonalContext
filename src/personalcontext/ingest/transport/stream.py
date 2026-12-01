@@ -21,16 +21,22 @@ _BODY_TIMEOUT = 30.0
 
 async def read_active_body(stream: AsyncIterable[bytes], latch: CaptureLatch, ticket: int, *,
                            on_detached: Callable[[asyncio.Task[bytes]], None] | None = None) -> bytes:
+    buffer = bytearray()
+    detached = False
+
     async def checked() -> AsyncGenerator[bytes]:
         iterator = aiter(stream)
         try:
             async for chunk in iterator:
                 task = asyncio.current_task()
-                if task is not None and task.cancelling():
+                if detached or (task is not None and task.cancelling()):
                     raise asyncio.CancelledError
                 if not latch.allows(ticket):
                     raise CapturePaused("Capture paused")
                 yield chunk
+                chunk = b""
+            if detached:
+                raise asyncio.CancelledError
             if not latch.allows(ticket):
                 raise CapturePaused("Capture paused")
         finally:
@@ -43,11 +49,14 @@ async def read_active_body(stream: AsyncIterable[bytes], latch: CaptureLatch, ti
 
     async def consume() -> bytes:
         async with aclosing(checked()) as source:
-            return await read_bounded_body(source)
+            return await read_bounded_body(source, scratch=buffer)
 
     task = asyncio.create_task(consume())
 
     def detach() -> None:
+        nonlocal detached
+        detached = True
+        buffer.clear()
         task.cancel()
         if on_detached is not None:
             on_detached(task)
