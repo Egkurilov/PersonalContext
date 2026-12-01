@@ -36,7 +36,8 @@ class DeleteConfirmHttpTests(unittest.TestCase):
 
     def confirm(self, event_id, preview, *, headers=None, confirmation=True):
         return self.client.post(DELETE, json={"event_id": event_id, "scope": preview["scope"],
-            "counts": {key: preview[key] for key in ("events", "contents", "jobs")}, "confirm": confirmation},
+            "counts": {key: preview[key] for key in ("events", "contents", "jobs")}, "confirm": confirmation,
+            "confirmation_token": preview["confirmation_token"]},
             headers=self.owner_headers if headers is None else headers)
 
     def test_owner_event_deletion_records_marker_and_pauses(self):
@@ -45,7 +46,7 @@ class DeleteConfirmHttpTests(unittest.TestCase):
         self.assertEqual(result.status_code, 204)
         self.assertEqual(result.headers["cache-control"], "no-store")
         self.assertTrue(self.client.app.state.capture_latch.is_paused())
-        self.assertEqual(self.preview(event_id, "event"), {"scope": "event", "events": 0, "contents": 0, "jobs": 0})
+        self.assertEqual(self.preview(event_id, "event"), {"scope": "event", "events": 0, "contents": 0, "jobs": 0, "confirmation_token": None})
         self.assertEqual(len(load_store(self.client.app.state.deletion_root)[0]), 1)
         self.assertEqual(self.client.get("/readyz").status_code, 200)
         audit = self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, lambda db: db.execute(
@@ -60,7 +61,8 @@ class DeleteConfirmHttpTests(unittest.TestCase):
                        "FROM events WHERE event_id=?", (body, hashlib.sha256(body.encode()).digest(), event_id))
         self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, insert))
         self.assertEqual(self.confirm(event_id, self.preview(event_id, "content")).status_code, 204)
-        self.assertEqual(self.preview(event_id, "event"), {"scope": "event", "events": 1, "contents": 0, "jobs": 1})
+        self.assertEqual({k: v for k, v in self.preview(event_id, "event").items() if k != "confirmation_token"},
+                         {"scope": "event", "events": 1, "contents": 0, "jobs": 1})
         self.assertEqual(len(load_store(self.client.app.state.deletion_root)[0]), 1)
 
     def test_stale_confirmation_missing_csrf_and_absent_target_do_not_pause(self):
@@ -73,10 +75,11 @@ class DeleteConfirmHttpTests(unittest.TestCase):
         stale = preview | {"contents": 1}
         self.assertEqual(self.confirm(event_id, stale).status_code, 409)
         missing = str(uuid.uuid4())
-        self.assertEqual(self.confirm(missing, self.preview(missing, "event")).status_code, 409)
+        self.assertEqual(self.confirm(missing, self.preview(missing, "event")).status_code, 400)
         self.assertFalse(self.client.app.state.capture_latch.is_paused())
         self.assertEqual(len(load_store(self.client.app.state.deletion_root)[0]), 0)
-        self.assertEqual(self.preview(event_id, "event"), preview)
+        self.assertEqual({k: v for k, v in self.preview(event_id, "event").items() if k != "confirmation_token"},
+                         {k: v for k, v in preview.items() if k != "confirmation_token"})
 
     def test_content_added_after_preview_blocks_marker(self):
         from personalcontext.ingest.deletion.quiesced import delete_quiesced
