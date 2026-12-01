@@ -29,7 +29,10 @@ async def get_policy(request: Request) -> Response:
             return False, None
         return True, load_policy(connection)
 
-    active, policy = await request.app.state.scheduler.writer.submit(read)
+    try:
+        active, policy = await request.app.state.scheduler.writer.submit_rejectable(read)
+    except (sqlite3.Error, RuntimeError):
+        return error(503, "unavailable")
     if not active:
         return error(401, "unauthorized")
     return policy_response(policy, request.app.state.capture_latch) if policy is not None else error(503, "unavailable")
