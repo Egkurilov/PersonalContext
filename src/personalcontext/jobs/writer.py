@@ -23,14 +23,12 @@ class Writer:
         self.ready: Future[None] = Future()
         self.thread = threading.Thread(target=self._run, name="sqlite-writer", daemon=True)
         self.thread.start()
-
     def _fail_closed(self) -> None:
         if self.on_storage_failure is not None:
             try:
                 self.on_storage_failure()
             except Exception:  # noqa: BLE001 - stop the writer if fail-closed signalling fails
                 self.safety_failed.set()
-
     def _run(self) -> None:
         from personalcontext.jobs.ledger_token import LedgerConnection, run_tracked
         connection = None
@@ -70,6 +68,8 @@ class Writer:
                         try:
                             connection.rollback()
                         except sqlite3.Error as rollback_error:
+                            if not isinstance(error, sqlite3.Error):
+                                self._fail_closed()
                             future.set_exception(rollback_error)
                             return
                         future.set_exception(error)
