@@ -53,3 +53,13 @@ that endpoint. The general owner policy endpoint retains its existing contract.
 A device can still be revoked after policy commit; runtime authorization denies
 it. Source capability remains unverified, and a saved grant is not proof of a
 trusted adapter or enabled collection.
+
+Owner login, logout and session checks use a 15-second browser active-time
+deadline. An accepted login is displayed only after `/auth/me` confirms the
+owner session; an unexpected response or timeout displays an unknown state and
+hides owner controls until a new check. The password input is reset immediately.
+Logout uses a fresh CSRF token, and a late CSRF result cannot start the request.
+A sent request may still complete after a timeout; the client does not retry it
+automatically, and a later check is only a point-in-time observation. An
+unsettled browser operation retains its local mutation slot. Suspension can
+delay the deadline; the deadline is not a server-side cancellation guarantee.
