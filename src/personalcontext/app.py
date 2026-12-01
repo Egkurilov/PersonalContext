@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -8,7 +8,6 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from personalcontext.api.lifecycle.shutdown import shutdown_app
-from personalcontext.api.lifecycle.startup import cleanup_startup
 from personalcontext.api.routing.registry import register_routes
 from personalcontext.audit.retention import AuditHousekeeping
 from personalcontext.auth.owner_bootstrap import OwnerBootstrap
@@ -34,21 +33,26 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
             app.state.demo_response = seed_demo(database_path)
         fail_closed = failure_callback(app, app.state.capture_latch)
         scheduler = Scheduler(database_path, {}, on_storage_failure=fail_closed)
-        executor = PasswordExecutor()
-        audit_housekeeping = AuditHousekeeping(scheduler.writer, on_failure=fail_closed)
+        startup = AsyncExitStack()
+        startup.push_async_callback(scheduler.stop)
         try:
+            executor = PasswordExecutor()
+            startup.push_async_callback(executor.close)
+            audit_housekeeping = AuditHousekeeping(scheduler.writer, on_failure=fail_closed)
+            startup.push_async_callback(audit_housekeeping.stop)
             await scheduler.start()
             await audit_housekeeping.start()
             app.state.owner_login = await OwnerLogin.create(scheduler.writer, executor)
             app.state.owner_bootstrap = OwnerBootstrap(scheduler.writer, executor)
+            app.state.scheduler = scheduler
+            app.state.private_listener = PrivateListener(app, scheduler.writer, app.state.private_tls_dir)
+            app.state.audit_housekeeping = audit_housekeeping
+            app.state.loop = asyncio.get_running_loop()
+            app.state.ready = True
         except BaseException:
-            await cleanup_startup(audit_housekeeping, executor, scheduler.stop)
+            await startup.aclose()
             raise
-        app.state.scheduler = scheduler
-        app.state.private_listener = PrivateListener(app, scheduler.writer, app.state.private_tls_dir)
-        app.state.audit_housekeeping = audit_housekeeping
-        app.state.loop = asyncio.get_running_loop()
-        app.state.ready = True
+        startup.pop_all()
         try:
             yield
         finally:
