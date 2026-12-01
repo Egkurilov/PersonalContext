@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from personalcontext.api.lifecycle.shutdown import shutdown_app
+from personalcontext.api.lifecycle.startup import cleanup_startup
 from personalcontext.api.routing.registry import register_routes
 from personalcontext.audit.retention import AuditHousekeeping
 from personalcontext.auth.owner_bootstrap import OwnerBootstrap
@@ -55,9 +56,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
             app.state.owner_login = await OwnerLogin.create(scheduler.writer, executor)
             app.state.owner_bootstrap = OwnerBootstrap(scheduler.writer, executor)
         except BaseException:
-            await audit_housekeeping.stop()
-            await executor.close()
-            await scheduler.stop()
+            await cleanup_startup(audit_housekeeping, executor, scheduler.stop)
             raise
         app.state.scheduler = scheduler
         app.state.private_listener = PrivateListener(app, scheduler.writer, app.state.private_tls_dir)
