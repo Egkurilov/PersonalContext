@@ -74,6 +74,15 @@ export function createPairing(session, fetcher) {
           "Content-Type": "application/json" }, body: "{}" });
       return disabledConfiguration(await boundedJson(response));
     }),
+    revoke: () => run(async () => {
+      const { credential } = await session.get("credential");
+      if (!validCredential(credential)) return false;
+      const response = await post("/api/v1/device/revoke", { device_id: credential.device_id }, credential.token);
+      try { await response.body?.cancel(); } catch { /* discard stream errors */ }
+      if (response.status !== 204) return false;
+      await session.remove("credential");
+      return true;
+    }),
     disconnect: () => run(async () => { await session.remove("credential"); return true; }),
   };
 }

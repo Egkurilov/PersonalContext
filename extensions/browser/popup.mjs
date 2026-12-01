@@ -40,6 +40,14 @@ document.getElementById("configuration").addEventListener("click", () => {
   void perform({ action: "configuration" }, "На момент проверки сервер сообщает: сбор выключен.",
     "Не удалось подтвердить настройки сбора. Проверьте приложение и права устройства.");
 });
+const confirmation = document.getElementById("revoke-confirmation");
+document.getElementById("revoke").addEventListener("click", () => { confirmation.hidden = false; });
+document.getElementById("revoke-cancel").addEventListener("click", () => { confirmation.hidden = true; });
+document.getElementById("revoke-confirm").addEventListener("click", () => {
+  confirmation.hidden = true;
+  void perform({ action: "revoke" }, "Доступ устройства отозван, локальное сопряжение удалено.",
+    "Отзыв не подтверждён. Проверьте список устройств в PersonalContext.");
+});
 document.getElementById("disconnect").addEventListener("click", () => {
   void perform({ action: "disconnect" }, "Подключение забыто на этом браузере; доступ на сервере не отозван.", "Не удалось забыть подключение.");
 });

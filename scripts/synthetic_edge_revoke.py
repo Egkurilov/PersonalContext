@@ -51,3 +51,15 @@ def run_edge(test: dict[str, str], client: httpx.Client, csrf: str) -> None:
             else:
                 process.kill()
             process.wait(timeout=10)
+
+
+def run_self(test: dict[str, str], client: httpx.Client) -> None:
+    result = subprocess.run(["node", "scripts/synthetic_edge_pairing.mjs"], input=json.dumps(test),
+                            text=True, capture_output=True, timeout=70, check=False,
+                            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    if result.returncode or result.stdout != "Synthetic Edge pairing and heartbeat passed\n":
+        raise RuntimeError("Synthetic Edge self revocation failed: " + result.stderr[-500:])
+    response = client.get("/api/v1/devices")
+    devices = response.json().get("devices") if response.status_code == 200 else None
+    if not isinstance(devices, list) or len(devices) != 2 or not all(item.get("revoked") is True for item in devices):
+        raise RuntimeError("Synthetic self revocation not confirmed by owner")

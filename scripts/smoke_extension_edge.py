@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 import uvicorn
-from synthetic_edge_revoke import run_edge
+from synthetic_edge_revoke import run_edge, run_self
 
 from personalcontext.app import create_app
 from personalcontext.auth.bootstrap_store import issue_bootstrap
@@ -81,6 +81,10 @@ def main() -> None:
                     test = {"executable": str(EDGE), "extension": str(extension), "profile": str(root / "profile"),
                             "extensionId": extension_id, "code": issued.json()["code"]}
                     run_edge(test, client, login.json()["csrf"])
+                    issued = client.post("/api/v1/devices/pairing-codes/extension", headers={"X-CSRF-Token": login.json()["csrf"]},
+                                         json={"origin": "chrome-extension://" + extension_id, "scopes": "heartbeat,config"})
+                    issued.raise_for_status()
+                    run_self(test | {"profile": str(root / "profile-self"), "code": issued.json()["code"], "mode": "self"}, client)
                 print("Synthetic Edge extension pairing and heartbeat passed")
             finally:
                 server.should_exit = True

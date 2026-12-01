@@ -3,10 +3,11 @@ import { spawn } from "node:child_process";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "./synthetic_edge_cdp.mjs";
+import { selfRevoke } from "./synthetic_edge_self_revoke.mjs";
 
 let raw = "";
 for await (const chunk of process.stdin) raw += chunk;
-const { executable, extension, profile, extensionId, code } = JSON.parse(raw);
+const { executable, extension, profile, extensionId, code, mode } = JSON.parse(raw);
 const url = `chrome-extension://${extensionId}/popup.html`;
 const browser = spawn(executable, ["--headless=new", "--disable-gpu", "--disable-background-networking",
   "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-allow-origins=*",
@@ -71,6 +72,9 @@ try {
       if (status.textContent.includes('не подтвержд')) return 'denied'; await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
   if (await evaluate(again) !== "PASS") throw new Error("Synthetic worker restart heartbeat failed");
   if ((await workers()).length !== 1) throw new Error("Synthetic worker did not restart");
+  if (mode === "self") {
+    await selfRevoke(evaluate);
+  } else {
   await writeFile(join(profile, "synthetic-ready"), "ready");
   let revoked = false;
   for (let i = 0; i < 200 && !revoked; i++) {
@@ -93,6 +97,7 @@ try {
     for (let i=0;i<200;i++) { if (status.textContent === 'Подключение забыто на этом браузере; доступ на сервере не отозван.') return 'PASS';
       await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
   if (await evaluate(forget) !== "PASS") throw new Error("Synthetic local forget failed");
+  }
   process.stdout.write("Synthetic Edge pairing and heartbeat passed\n");
 } finally {
   cdp?.close();
