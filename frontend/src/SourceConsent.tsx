@@ -45,7 +45,7 @@ export function SourceConsent({ policy, busy, onBusy, onRefresh }: {
       setMessage("Выбор сохранён; сбор на паузе. Состояние источника не изменено.");
     } catch {
       setConfirm(false);
-      setMessage("Не удалось подтвердить сохранение. Состояние обновлено; проверьте выбор.");
+      setMessage("Не удалось подтвердить сохранение. Обновите состояние и проверьте выбор.");
     } finally {
       await onRefresh();
       onBusy(false);

@@ -2,10 +2,11 @@
 export type Device = { device_id: string; revoked: boolean };
 const deviceId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-export async function readDevices(): Promise<Device[]> {
-  const response = await fetch("/api/v1/devices", { cache: "no-store" });
+export async function readDevices(signal?: AbortSignal): Promise<Device[]> {
+  const response = await fetch("/api/v1/devices", { cache: "no-store", signal });
   if (!response.ok) throw new Error("unavailable");
   const value: unknown = await response.json();
+  signal?.throwIfAborted();
   if (!value || typeof value !== "object" || !("devices" in value) || !Array.isArray(value.devices)) {
     throw new Error("unavailable");
   }
