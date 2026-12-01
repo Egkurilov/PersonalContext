@@ -13,22 +13,33 @@ from check_frozen_python import verify_frozen_python
 from check_packaged_inputs import verify_migrations, verify_system_runtime
 from measure_startup import measure_fresh_start
 
+from personalcontext.ingest.deletion.store_files import _protect
+
 
 def main():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 17890))
     executable = Path(sys.argv[1] if len(sys.argv) > 1 else "dist/PersonalContext/PersonalContext.exe").resolve()
+    with tempfile.TemporaryDirectory() as timezone_dir:
+        timezone_env = os.environ.copy()
+        timezone_env["LOCALAPPDATA"] = timezone_dir
+        timezone_env["PYTHONTZPATH"] = ""
+        subprocess.run([str(executable), "--check-timezones"], check=True, timeout=15, capture_output=True, env=timezone_env)
+        subprocess.run([str(executable), "--check-fts5"], check=True, timeout=15, capture_output=True, env=timezone_env)
+        assert not (Path(timezone_dir) / "PersonalContext").exists()
     verify_frozen_python(executable)
     migrations = executable.parent / "_internal/personalcontext/migrations"
     verify_migrations(Path("src/personalcontext/migrations"), migrations)
     verify_system_runtime(executable.parent / "_internal")
-    for name in ("health.v1.schema.json", "readiness.v1.schema.json", "event-id.v1.schema.json", "event-kind.v1.schema.json", "event-quality.v1.schema.json", "event-timing.v1.schema.json", "event-temporal.v1.schema.json"):
+    for name in ("health.v1.schema.json", "readiness.v1.schema.json", "event-id.v1.schema.json", "event-kind.v1.schema.json", "event-quality.v1.schema.json", "event-timing.v1.schema.json", "event-temporal.v1.schema.json", "web-visit.v1.schema.json", "web-active.v1.schema.json", "media-play.v1.schema.json", "app-active.v1.schema.json"):
         assert (executable.parent / "_internal" / "schemas" / name).read_bytes() == (Path("schemas") / name).read_bytes().replace(b"\r\n", b"\n")
     measure_fresh_start(executable)
     verify_migrations(Path("src/personalcontext/migrations"), migrations)
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
         data_dir = Path(directory) / "PersonalContext" / "data"
         data_dir.mkdir(parents=True)
+        for path in (Path(directory), data_dir.parent, data_dir):
+            _protect(path)
         database = data_dir / "context.db"
         with sqlite3.connect(database) as connection:
             connection.execute("CREATE TABLE synthetic (value TEXT)")

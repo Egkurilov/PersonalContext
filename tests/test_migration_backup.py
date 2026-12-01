@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import sys
 import tempfile
@@ -35,8 +36,10 @@ class MigrationBackupTests(unittest.TestCase):
 
     def test_existing_database_is_backed_up_before_first_migration(self):
         import win32crypt
+        from test_tls_file_acl import protect_fixture
 
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            protect_fixture(Path(directory))
             path = Path(directory) / "context.db"
             with closing(sqlite3.connect(path)) as connection, connection:
                 connection.execute("PRAGMA journal_mode=WAL")

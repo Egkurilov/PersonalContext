@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from personalcontext.jobs.capture_commit import submit_capture
+from personalcontext.jobs.ledger_token import LedgerConnection
 from personalcontext.jobs.writer import Writer
 from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.storage.initialize import initialize_database
@@ -20,7 +21,7 @@ class CaptureCommitDrainTests(unittest.IsolatedAsyncioTestCase):
             armed, entered, release = threading.Event(), threading.Event(), threading.Event()
             original_connect = sqlite3.connect
 
-            class DelayedConnection(sqlite3.Connection):
+            class DelayedConnection(LedgerConnection):
                 def commit(self):
                     if armed.is_set():
                         entered.set()
@@ -32,7 +33,7 @@ class CaptureCommitDrainTests(unittest.IsolatedAsyncioTestCase):
             latch = CaptureLatch()
             latch.resume_if_unchanged(latch.generation())
             with patch("personalcontext.jobs.writer.sqlite3.connect",
-                       side_effect=lambda *args, **kwargs: original_connect(*args, **kwargs, factory=DelayedConnection)):
+                       side_effect=lambda *args, **kwargs: original_connect(*args, **(kwargs | {"factory": DelayedConnection}))):
                 writer = Writer(path, on_storage_failure=latch.pause)
                 await writer.start()
 

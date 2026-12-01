@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import uuid
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -96,4 +97,23 @@ class DeviceCaptureGuardTests(unittest.IsolatedAsyncioTestCase):
         await self.writer.submit(partial(revoke_device, token=self.owner.token, csrf=self.owner.csrf,
                                          device_id=a.device_id, now=2218))
         self.assertIsNone(await self.attempt(a.token, a.device_id, 5, 2219))
+        self.assertEqual(await self.count(), 0)
+
+    async def test_source_identity_must_belong_to_authenticated_device(self):
+        a, b = self.devices
+        other = await self.writer.submit(partial(create_source, token=self.owner.token, csrf=self.owner.csrf,
+                                                  device_id=b.device_id, kind="browser", now=1011))
+        self.assertEqual(other.status, "ok")
+        resumed = await self.writer.submit(partial(set_source_pause, token=self.owner.token, csrf=self.owner.csrf,
+                                                   source_id=other.source_id, expected_revision=1, paused=False, now=1012))
+        self.assertEqual(resumed.status, "ok")
+        missing, malformed = str(uuid.uuid4()), "not-a-uuid"
+        sources = frozenset({other.source_id, missing, malformed})
+        draft = PolicyDraft(False, 600, sources, frozenset(), frozenset((source, "metadata") for source in sources))
+        saved = await self.writer.submit(partial(save_policy, token=self.owner.token, csrf=self.owner.csrf,
+                                                 expected_version=1, draft=draft, now=1013))
+        self.assertEqual(saved.status, "ok")
+        for source in sources:
+            self.source = source
+            self.assertIsNone(await self.attempt(a.token, a.device_id, 2, 1014))
         self.assertEqual(await self.count(), 0)

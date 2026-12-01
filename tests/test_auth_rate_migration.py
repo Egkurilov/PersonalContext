@@ -1,4 +1,5 @@
 import hashlib
+import os
 import secrets
 import sqlite3
 import sys
@@ -21,7 +22,10 @@ from personalcontext.storage.restore import restore_backup
 @unittest.skipUnless(sys.platform == "win32", "DPAPI backup requires Windows")
 class AuthRateMigrationTests(unittest.TestCase):
     def test_upgrade_and_backup_restore_invalidate_previous_session(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            protect_fixture(Path(directory))
             path = Path(directory) / "context.db"
             initialize_database(path)
             config = Config()
@@ -43,7 +47,7 @@ class AuthRateMigrationTests(unittest.TestCase):
                 connection.commit()
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0017")
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0021")
                 self.assertFalse(session_active(connection, token, now=1101))
                 self.assertEqual(connection.execute("SELECT count(*) FROM auth_attempts").fetchone()[0], 0)
             backups = list(path.parent.glob("context.db.*.dpapi"))

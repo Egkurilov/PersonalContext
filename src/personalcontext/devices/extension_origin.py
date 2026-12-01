@@ -56,3 +56,10 @@ def origin_approved(connection: sqlite3.Connection, origin: str, now: int) -> bo
         "WHERE e.origin=? AND d.revoked_at IS NULL LIMIT 1", (origin,),
     ).fetchone()
     return bool(pending or active)
+
+
+def origin_has_revoked_device(connection: sqlite3.Connection, origin: str) -> bool:
+    if not valid_origin(origin) or legacy_schema(connection, "extension_devices"):
+        return False
+    return connection.execute("SELECT 1 FROM extension_devices e JOIN devices d ON d.device_id=e.device_id "
+                              "WHERE e.origin=? AND d.revoked_at IS NOT NULL LIMIT 1", (origin,)).fetchone() is not None

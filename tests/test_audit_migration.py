@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import sys
 import tempfile
@@ -19,7 +20,10 @@ from personalcontext.storage.restore import restore_backup
 @unittest.skipUnless(sys.platform == "win32", "DPAPI backup requires Windows")
 class AuditMigrationTests(unittest.TestCase):
     def test_upgrade_preserves_policy_and_restore_removes_old_auth(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            protect_fixture(Path(directory))
             path = Path(directory) / "context.db"
             initialize_database(path)
             config = Config()
@@ -39,7 +43,7 @@ class AuditMigrationTests(unittest.TestCase):
                 connection.commit()
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0017")
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0021")
                 self.assertFalse(load_policy(connection).paused)
                 self.assertIn("synthetic-source", load_policy(connection).allowed_sources)
                 self.assertEqual(connection.execute("SELECT count(*) FROM security_audit").fetchone()[0], 0)

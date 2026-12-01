@@ -9,6 +9,7 @@ from personalcontext.privacy.sanitizer.text import sanitize_text
 from personalcontext.privacy.url_normalize import normalize_url
 
 _APP = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}\Z")
+_PLAIN_DOMAIN = re.compile(r"[a-z]{1,63}(?:\.[a-z]{1,63})+\Z")
 _BLOCKED_LABELS = frozenset({"auth", "bank", "banking", "billing", "chat", "finance", "health", "login",
                              "mail", "medical", "messages", "patient", "private", "signin", "work",
                              "банк", "финансы", "медицина", "здоровье", "пациент", "работа", "почта", "сообщения"})
@@ -31,6 +32,10 @@ def _domain(value: object) -> bool:
     if (not isinstance(value, str) or not value or len(value) > 253 or value != value.lower()
             or sanitize_text(value, 253, allow_multiline=False) is None):
         return False
+    # These ASCII labels are already canonical, cannot be IP addresses, and have
+    # the same length and numeric-TLD properties enforced by normalize_url.
+    if type(value) is str and _PLAIN_DOMAIN.fullmatch(value):
+        return True
     try:
         parts = urlsplit(normalize_url("https://" + value + "/"))
         if parts.hostname != value or parts.netloc != value or "." not in value:
@@ -62,7 +67,10 @@ def domain_allowed(host: str, context: SanitizerContext) -> bool:
     if any(host == denied or host.endswith("." + denied) for denied in context.denied_domains):
         return False
     try:
-        labels = (label.encode("ascii").decode("idna").casefold() for label in host.split("."))
+        # Plain lowercase ASCII labels have identical IDNA and casefold output.
+        # Hyphenated punycode, digits, subclasses and all other forms keep the full path.
+        labels = (host.split(".") if type(host) is str and _PLAIN_DOMAIN.fullmatch(host) else
+                  (label.encode("ascii").decode("idna").casefold() for label in host.split(".")))
         return not any(label in _BLOCKED_LABELS or label.startswith(("bank", "банк")) for label in labels)
     except UnicodeError:
         return False

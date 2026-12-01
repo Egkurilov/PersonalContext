@@ -2,19 +2,23 @@
 
 import sqlite3
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 
 from personalcontext.jobs.writer import Writer
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
 
 async def submit_capture[T](writer: Writer, latch: CaptureLatch, operation: Callable[[sqlite3.Connection], T | None],
-                         validate: Callable[[sqlite3.Connection], bool]) -> T | None:
+                         validate: Callable[[sqlite3.Connection], bool], *,
+                         guard: Callable[[], AbstractContextManager[None]] | None = None,
+                         expected_ticket: int | None = None, _reject_overload: bool = False) -> T | None:
     """Run trusted callbacks in an immediate transaction; neither callback may commit."""
     ticket = latch.ticket()
-    if ticket is None:
+    if ticket is None or (expected_ticket is not None and
+                          (type(expected_ticket) is not int or ticket != expected_ticket)):
         return None
 
-    def execute(connection: sqlite3.Connection) -> T | None:
+    def guarded(connection: sqlite3.Connection) -> T | None:
         if not latch.allows(ticket):
             return None
         connection.execute("BEGIN IMMEDIATE")
@@ -41,4 +45,8 @@ async def submit_capture[T](writer: Writer, latch: CaptureLatch, operation: Call
             connection.commit()
         return result
 
-    return await writer.submit(execute)
+    def execute(connection: sqlite3.Connection) -> T | None:
+        with guard() if guard is not None else nullcontext():
+            return guarded(connection)
+
+    return await (writer.submit_rejectable(execute) if _reject_overload else writer.submit(execute))

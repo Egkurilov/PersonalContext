@@ -7,6 +7,12 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, TypeVar
 
+from personalcontext.jobs.queue_admission import (
+    WriterOverloaded,
+    stop_pending,
+    submit_future,
+)
+
 T = TypeVar("T")
 
 
@@ -21,30 +27,28 @@ class Writer:
         self.ready: Future[None] = Future()
         self.thread = threading.Thread(target=self._run, name="sqlite-writer", daemon=True)
         self.thread.start()
-
     def _fail_closed(self) -> None:
         if self.on_storage_failure is not None:
             try:
                 self.on_storage_failure()
-            except Exception:  # noqa: BLE001 - stop the writer if fail-closed signalling fails
+            except BaseException:  # noqa: BLE001 - stop if fail-closed signalling fails
                 self.safety_failed.set()
-
     def _run(self) -> None:
+        from personalcontext.jobs.ledger_token import LedgerConnection, run_tracked
         connection = None
         try:
-            connection = sqlite3.connect(self.path, timeout=5)
+            connection = sqlite3.connect(self.path, timeout=5, factory=LedgerConnection)
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA busy_timeout=5000")
             connection.execute("PRAGMA synchronous=FULL")
             connection.execute("BEGIN IMMEDIATE")
             connection.rollback()
-        except Exception as error:  # noqa: BLE001 - propagate failures to the submitting task
+        except BaseException as error:  # noqa: BLE001 - settle fatal startup failures
             self._fail_closed()
             if connection is not None:
                 connection.close()
-            with self.lock:
-                self.closed = True
-            self.ready.set_exception(error)
+            stop_pending(self)
+            self.ready.set_exception(error if isinstance(error, Exception) else RuntimeError("Writer stopped"))
             return
         self.ready.set_result(None)
         try:
@@ -57,55 +61,51 @@ class Writer:
                     if not future.set_running_or_notify_cancel():
                         continue
                     try:
-                        result = operation(connection)
+                        result = run_tracked(connection, operation)
                         if self.safety_failed.is_set():
                             raise RuntimeError("Writer safety unavailable")
                         connection.commit()
-                    except Exception as error:  # noqa: BLE001 - propagate failures to the submitting task
-                        if isinstance(error, sqlite3.Error):
+                    except BaseException as error:  # noqa: BLE001 - settle fatal operations
+                        if not isinstance(error, Exception) or isinstance(error, sqlite3.Error):
                             self._fail_closed()
                         try:
                             connection.rollback()
                         except sqlite3.Error as rollback_error:
+                            if isinstance(error, Exception) and not isinstance(error, sqlite3.Error):
+                                self._fail_closed()
                             future.set_exception(rollback_error)
                             return
-                        future.set_exception(error)
-                        if self.safety_failed.is_set():
+                        future.set_exception(error if isinstance(error, Exception) else RuntimeError("Writer stopped"))
+                        if self.safety_failed.is_set() or not isinstance(error, Exception):
                             return
                     else:
                         future.set_result(result)
                 finally:
                     self.queue.task_done()
         finally:
-            with self.lock:
-                self.closed = True
-                while True:
-                    try:
-                        item = self.queue.get_nowait()
-                    except queue.Empty:
-                        break
-                    if item is not None and not item[1].done():
-                        item[1].set_exception(RuntimeError("Writer stopped"))
-                    self.queue.task_done()
+            stop_pending(self)
             connection.close()
 
     async def start(self) -> None:
-        await asyncio.wrap_future(self.ready)
+        waiter = asyncio.wrap_future(self.ready)
+        waiter.add_done_callback(lambda result: None if result.cancelled() else result.exception())
+        await asyncio.shield(waiter)
 
+    def submit_future(self, operation: Callable[[sqlite3.Connection], T]) -> Future[T]:
+        return submit_future(self, operation, rejectable=False)
+
+    def submit_future_rejectable(self, operation: Callable[[sqlite3.Connection], T]) -> Future[T]:
+        return submit_future(self, operation, rejectable=True)
     async def submit(self, operation: Callable[[sqlite3.Connection], T]) -> T:
-        future: Future[T] = Future()
-        with self.lock:
-            if self.safety_failed.is_set():
-                raise RuntimeError("Writer safety unavailable")
-            if self.closed:
-                self._fail_closed()
-                raise RuntimeError("Writer is closed")
-            try:
-                self.queue.put_nowait((operation, future))
-            except queue.Full as error:
-                self._fail_closed()
-                raise RuntimeError("Writer queue is full") from error
-        return await asyncio.wrap_future(future)
+        return await asyncio.wrap_future(self.submit_future(operation))
+
+    async def submit_rejectable(self, operation: Callable[[sqlite3.Connection], T]) -> T:
+        """Only use for operations whose rejection before admission is safe."""
+        future = submit_future(self, operation, rejectable=True)
+        try:
+            return await asyncio.wrap_future(future)
+        except WriterOverloaded:
+            raise RuntimeError("Writer operation failed") from None
 
     async def close(self) -> None:
         with self.lock:

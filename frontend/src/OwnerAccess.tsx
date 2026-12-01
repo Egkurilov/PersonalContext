@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DeviceAccess } from "./DeviceAccess";
 import { PrivateNetwork } from "./PrivateNetwork";
 import { ConsentPanel } from "./ConsentPanel";
+import { JobStatus } from "./JobStatus";
 import { loginOwner, logoutOwner, readOwnerState } from "./ownerAccessApi";
 
 export function OwnerAccess() {
@@ -74,6 +75,7 @@ export function OwnerAccess() {
       </> : state === "in" ? (
         <><p>Вход выполнен.</p><button disabled={busy} onClick={logout}>Выйти</button>
           <ConsentPanel />
+          <JobStatus />
           <DeviceAccess />
           {window.location.origin === "http://127.0.0.1:17890" && <PrivateNetwork />}</>
       ) : (

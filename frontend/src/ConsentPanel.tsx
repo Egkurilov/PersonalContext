@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { readConsent, withdrawConsent, type Consent } from "./consentApi";
 import { pauseCapture } from "./privacyPauseApi";
 import { SourceConsent } from "./SourceConsent";
+import { DeletionCapacity } from "./DeletionCapacity";
+import { RetentionStatus } from "./RetentionStatus";
 
 const labels: Record<string, string> = { metadata: "метаданные", text: "текст", ocr: "текст с экрана" };
 
@@ -10,6 +12,7 @@ export function ConsentPanel() {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [message, setMessage] = useState("");
+  const [journalRevision, setJournalRevision] = useState(0);
   const generation = useRef(0);
 
   async function refresh() {
@@ -66,5 +69,7 @@ export function ConsentPanel() {
       <button type="button" disabled={busy} onClick={() => void change("withdraw")}>Подтвердить отзыв</button>{" "}
       <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button></div>}
     {message && <p role="status">{message}</p>}
+    <DeletionCapacity revision={journalRevision} />
+    <RetentionStatus onJournalAttempt={() => setJournalRevision((value) => value + 1)} />
   </section>;
 }

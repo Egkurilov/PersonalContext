@@ -1,9 +1,11 @@
+import os
 import sqlite3
 import sys
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from personalcontext.auth.bootstrap_store import consume_bootstrap, issue_bootstrap
 from personalcontext.auth.owner_sessions import create_session, session_active
@@ -11,6 +13,8 @@ from personalcontext.auth.owner_store import find_owner_hash
 from personalcontext.auth.password_hash import hash_password
 from personalcontext.devices.pairing import enroll, issue_pairing
 from personalcontext.devices.scopes import authorize_device
+from personalcontext.ingest.deletion.binding import bind_journal
+from personalcontext.ingest.deletion.store import initialize_store
 from personalcontext.privacy.policy_store import PolicyDraft, load_policy, save_policy
 from personalcontext.storage.backup import backup_database
 from personalcontext.storage.initialize import initialize_database
@@ -28,11 +32,18 @@ class RestoreSchemaCoverageTests(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "win32", "DPAPI backup requires Windows")
 class RestoreSecurityTests(unittest.TestCase):
     def test_restore_invalidates_access_and_requires_owner_setup(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory, patch.dict(os.environ, {"LOCALAPPDATA": directory}):
             path = Path(directory) / "context.db"
+            journal = path.parent / "PersonalContext" / "data" / "deletion"
+            journal.mkdir(parents=True)
+            protect_fixture(path.parent, journal.parent.parent, journal.parent, journal)
+            initialize_store(journal)
             initialize_database(path)
             candidate = "synthetic restore owner"
             with closing(sqlite3.connect(path)) as connection:
+                connection.execute("PRAGMA foreign_keys=ON")
                 encoded = hash_password(candidate)
                 bootstrap = issue_bootstrap(connection, 1000)
                 connection.commit()
@@ -40,6 +51,7 @@ class RestoreSecurityTests(unittest.TestCase):
                 connection.commit()
                 owner = create_session(connection, encoded, 1002)
                 connection.commit()
+                self.assertTrue(bind_journal(connection, root=journal, token=owner.token, csrf=owner.csrf, now=1002))
                 code = issue_pairing(connection, owner.token, owner.csrf, 1, 1003)
                 connection.commit()
                 device = enroll(connection, code, 1004)

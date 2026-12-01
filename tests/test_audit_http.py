@@ -3,11 +3,13 @@ import tempfile
 import time
 import unittest
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from personalcontext.app import create_app
+from personalcontext.audit.record import record_audit
 from personalcontext.auth.bootstrap_store import issue_bootstrap
 from personalcontext.storage.initialize import initialize_database
 
@@ -62,6 +64,20 @@ class AuditHttpTests(unittest.TestCase):
         response = self.client.get("/api/v1/audit")
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("synthetic-sensitive-value", response.text)
+
+    def test_retry_category_is_visible_to_owner_without_a_target(self):
+        def insert(connection):
+            connection.execute("BEGIN IMMEDIATE")
+            record_audit(connection, "job_retry", "owner", int(time.time()))
+
+        self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, insert))
+        response = self.client.get("/api/v1/audit")
+        self.assertEqual(response.status_code, 200)
+        records = [item for item in response.json()["events"] if item["event_type"] == "job_retry"]
+        self.assertEqual(len(records), 1)
+        self.assertEqual((records[0]["actor"], records[0]["status"], records[0]["target_id"]), ("owner", "success", None))
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get("/api/v1/audit").status_code, 401)
 
     def test_logout_and_rate_limited_enrollment_failures_are_audited(self):
         self.assertEqual(self.client.post("/api/v1/devices/enroll", json={"code": "invalid"}).status_code, 401)

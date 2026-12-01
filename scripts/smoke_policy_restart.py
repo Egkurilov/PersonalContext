@@ -19,7 +19,7 @@ def restart_and_check(process, executable, env, opener, origin, output=subproces
                 with opener.open(origin + "/readyz", timeout=1) as response:
                     if response.status == 200:
                         break
-            except URLError:
+            except (URLError, TimeoutError):
                 time.sleep(0.25)
         with opener.open(origin + "/api/v1/privacy/policy", timeout=5) as response:
             policy = json.load(response)

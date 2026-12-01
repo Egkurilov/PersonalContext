@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import sys
 import tempfile
@@ -5,6 +6,7 @@ import time
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from alembic import command
 from alembic.config import Config
@@ -15,6 +17,8 @@ from personalcontext.auth.bootstrap_store import consume_bootstrap, issue_bootst
 from personalcontext.auth.owner_sessions import create_session
 from personalcontext.auth.password_hash import hash_password
 from personalcontext.devices.pairing import enroll, issue_pairing
+from personalcontext.ingest.deletion.binding import bind_journal
+from personalcontext.ingest.deletion.store import initialize_store
 from personalcontext.sources.registry import (
     create_source,
     owns_source,
@@ -36,7 +40,10 @@ def config_for(path: Path) -> Config:
 @unittest.skipUnless(sys.platform == "win32", "DPAPI backup requires Windows")
 class SourcesMigrationTests(unittest.TestCase):
     def test_upgrade_preserves_prior_audit_and_backup_restores_old_schema(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory:
+            protect_fixture(Path(directory))
             path = Path(directory) / "context.db"
             initialize_database(path)
             command.downgrade(config_for(path), "0009")
@@ -46,7 +53,7 @@ class SourcesMigrationTests(unittest.TestCase):
                 connection.commit()
             initialize_database(path)
             with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0017")
+                self.assertEqual(connection.execute("SELECT version_num FROM alembic_version").fetchone()[0], "0021")
                 self.assertEqual(connection.execute("SELECT count(*) FROM security_audit WHERE event_type='owner_login'").fetchone()[0], 1)
                 self.assertEqual(connection.execute("SELECT count(*) FROM sources").fetchone()[0], 0)
             backup, = path.parent.glob("context.db.*.dpapi")
@@ -57,11 +64,18 @@ class SourcesMigrationTests(unittest.TestCase):
                 self.assertEqual(connection.execute("SELECT count(*) FROM security_audit WHERE event_type='owner_login'").fetchone()[0], 1)
 
     def test_restore_pauses_source_and_revokes_its_device(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from test_tls_file_acl import protect_fixture
+
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as directory, patch.dict(os.environ, {"LOCALAPPDATA": directory}):
             path = Path(directory) / "context.db"
+            journal = path.parent / "PersonalContext" / "data" / "deletion"
+            journal.mkdir(parents=True)
+            protect_fixture(path.parent, journal.parent.parent, journal.parent, journal)
+            initialize_store(journal)
             initialize_database(path)
             now = int(time.time()) - 10
             with closing(sqlite3.connect(path)) as connection:
+                connection.execute("PRAGMA foreign_keys=ON")
                 encoded = hash_password("synthetic source backup owner")
                 code = issue_bootstrap(connection, now)
                 connection.commit()
@@ -69,6 +83,7 @@ class SourcesMigrationTests(unittest.TestCase):
                 connection.commit()
                 owner = create_session(connection, encoded, now + 2)
                 connection.commit()
+                self.assertTrue(bind_journal(connection, root=journal, token=owner.token, csrf=owner.csrf, now=now + 2))
                 code = issue_pairing(connection, owner.token, owner.csrf, 7, now + 3)
                 connection.commit()
                 device = enroll(connection, code, now + 4)
