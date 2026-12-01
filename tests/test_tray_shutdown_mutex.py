@@ -16,7 +16,7 @@ class TrayShutdownMutexTests(unittest.TestCase):
         import win32event
 
         from personalcontext.__main__ import main
-        from personalcontext.windows.lifecycle import mutex_name
+        from personalcontext.windows.lifecycle import legacy_mutex_name, mutex_name
 
         entered, release, finished = threading.Event(), threading.Event(), threading.Event()
         result = []
@@ -50,8 +50,9 @@ class TrayShutdownMutexTests(unittest.TestCase):
                 try:
                     self.assertTrue(entered.wait(3))
                     self.assertFalse(finished.wait(11), "Main released the mutex before server exit")
-                    mutex = win32event.OpenMutex(win32event.SYNCHRONIZE, False, mutex_name(data_dir))
-                    win32api.CloseHandle(mutex)
+                    for name in (mutex_name(data_dir), legacy_mutex_name(data_dir)):
+                        mutex = win32event.OpenMutex(win32event.SYNCHRONIZE, False, name)
+                        win32api.CloseHandle(mutex)
                 finally:
                     release.set()
                     worker.join(5)

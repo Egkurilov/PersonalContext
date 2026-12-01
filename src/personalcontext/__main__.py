@@ -11,12 +11,12 @@ import uvicorn
 import win32api
 import win32con
 import win32event
-import winerror
 from PIL import Image, ImageDraw
 
 from personalcontext.app import create_app
 from personalcontext.network.loopback.config import loopback_server_config
-from personalcontext.windows.lifecycle import mutex_name, request_shutdown
+from personalcontext.windows.instance_lock import acquire_instance
+from personalcontext.windows.lifecycle import request_shutdown
 from personalcontext.windows.pairing_window import PairingWindow
 from personalcontext.windows.pause_capture import PauseCapture
 from personalcontext.windows.setup_owner import OwnerSetupWindow
@@ -46,12 +46,11 @@ def main() -> int:
     except OSError:
         win32api.MessageBox(0, "Не удалось открыть каталог данных PersonalContext.", "PersonalContext", win32con.MB_ICONERROR)
         return 1
-    name = mutex_name(data_dir)
-    mutex = win32event.CreateMutex(None, False, name)  # type: ignore[arg-type]  # Default security attributes are supported by pywin32.
-    if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
-        mutex.Close()
+    lock = acquire_instance(data_dir)
+    if lock is None:
         webbrowser.open("http://127.0.0.1:17890/")
         return 0
+    name = lock.name
     stop_event = win32event.CreateEvent(None, True, False, name + "-stop")
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server: uvicorn.Server | None = None
@@ -109,7 +108,7 @@ def main() -> int:
             thread.join()
         listener.close()
         win32api.CloseHandle(stop_event)
-        mutex.Close()
+        lock.close()
 
 
 if __name__ == "__main__":

@@ -51,3 +51,20 @@ class GlobalMutexNameTests(unittest.TestCase):
               patch("personalcontext.windows.lifecycle._current_user_sid", side_effect=OSError("synthetic")),
               self.assertRaises(OSError)):
             mutex_name(Path(directory))
+
+    def test_existing_global_mutex_releases_transient_legacy_mutex(self):
+        import pywintypes
+        import win32event
+
+        from personalcontext.windows.instance_lock import acquire_instance
+        from personalcontext.windows.lifecycle import legacy_mutex_name, mutex_name
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            current = win32event.CreateMutex(None, False, mutex_name(path))
+            try:
+                self.assertIsNone(acquire_instance(path))
+                with self.assertRaises(pywintypes.error):
+                    win32event.OpenMutex(win32event.SYNCHRONIZE, False, legacy_mutex_name(path))
+            finally:
+                current.Close()

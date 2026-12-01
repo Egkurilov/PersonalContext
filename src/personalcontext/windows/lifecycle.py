@@ -24,8 +24,17 @@ def mutex_name(data_dir: Path) -> str:
     return "Global\\PersonalContext-" + hashlib.sha256(identity).hexdigest()
 
 
+def legacy_mutex_name(data_dir: Path) -> str:
+    identity = str(data_dir.resolve()).casefold().encode("utf-8")
+    return "Local\\PersonalContext-" + hashlib.sha256(identity).hexdigest()
+
+
 def request_shutdown(data_dir: Path) -> int:
-    name = mutex_name(data_dir)
+    deadline = time.monotonic() + 15
+    return _stop_named(mutex_name(data_dir), deadline) or _stop_named(legacy_mutex_name(data_dir), deadline)
+
+
+def _stop_named(name: str, deadline: float) -> int:
     try:
         event = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, name + "-stop")
     except pywintypes.error as error:
@@ -43,7 +52,6 @@ def request_shutdown(data_dir: Path) -> int:
         win32event.SetEvent(event)
     finally:
         win32api.CloseHandle(event)
-    deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
             mutex = win32event.OpenMutex(win32event.SYNCHRONIZE, False, name)
