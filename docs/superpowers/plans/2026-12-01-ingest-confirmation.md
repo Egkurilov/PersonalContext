@@ -23,3 +23,4 @@
 2. Guard confirmation and acknowledgement with the existing epoch, immutable hashes and durable claim; reject late responses after revoke or replacement.
 3. Verify concurrent confirmations, delayed old sends, partial confirmation and restart on synthetic data. Never infer that a missing record is safe to resend.
 4. Document that an unknown result may remain blocked; full automatic offline retry and real browser/host acceptance remain open. No collector is registered or enabled.
+5. In a disposable Edge extension and profile, test unknown delivery across a forced MV3 worker stop and a full browser restart using synthetic events and a simulated server. Check that the exact queued item survives and is removed only after positive confirmation. This is separate from the real-server loopback test.

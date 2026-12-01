@@ -28,6 +28,7 @@ jobs:
       - run: uv run python scripts/smoke_extension_pairing_source.py
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_extension_edge.py
+      - { if: "runner.os == 'Windows'", run: "uv run python scripts/smoke_queue_edge.py" }
       - run: node --test extensions/browser/core/activity/transition.test.mjs
       - run: node --test extensions/browser/core/activity/utc.test.mjs
       - run: node --test extensions/browser/core/activity/timed.test.mjs
@@ -83,7 +84,6 @@ jobs:
         run: uv run python scripts/smoke_frozen_tls_settings.py
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_frozen_restore.py
-
       - if: runner.os == 'Windows'
         timeout-minutes: 20
         shell: pwsh

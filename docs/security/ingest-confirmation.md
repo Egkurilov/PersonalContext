@@ -24,3 +24,7 @@ A Windows synthetic test uses the real local HTTP server and a Node queue with
 an in-memory IndexedDB substitute. It drops a completed batch response, then
 confirms one committed event while retaining a rejected event as unknown. This
 does not exercise MV3, persistent browser storage or a second device.
+Separately, a disposable Edge extension uses the real queue and IndexedDB with
+a test-only worker and simulated server. It verifies an unknown claim survives
+a forced worker stop and a complete browser restart before confirmation. It
+does not test the production worker, real server, or natural suspension.
