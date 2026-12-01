@@ -58,6 +58,16 @@ def main() -> None:
             connection.commit()
         app = create_app(path)
         assert app.state.ingest_classifier is None
+        app.state.synthetic_revoke_faults = 0
+
+        @app.middleware("http")
+        async def simulate_lost_revoke_response(request, call_next):
+            response = await call_next(request)
+            if request.url.path == "/api/v1/device/revoke" and response.status_code == 204 and app.state.synthetic_revoke_faults == 0:
+                app.state.synthetic_revoke_faults += 1
+                response.status_code = 503
+            return response
+
         server = uvicorn.Server(uvicorn.Config(app, log_level="critical", access_log=False, proxy_headers=False, ws="none"))
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", 17890))
@@ -85,6 +95,8 @@ def main() -> None:
                                          json={"origin": "chrome-extension://" + extension_id, "scopes": "heartbeat,config"})
                     issued.raise_for_status()
                     run_self(test | {"profile": str(root / "profile-self"), "code": issued.json()["code"], "mode": "self"}, client)
+                    if app.state.synthetic_revoke_faults != 1:
+                        raise RuntimeError("Synthetic revoke response fault was not exercised")
                 print("Synthetic Edge extension pairing and heartbeat passed")
             finally:
                 server.should_exit = True

@@ -46,7 +46,7 @@ document.getElementById("revoke-cancel").addEventListener("click", () => { confi
 document.getElementById("revoke-confirm").addEventListener("click", () => {
   confirmation.hidden = true;
   void perform({ action: "revoke" }, "Доступ устройства отозван, локальное сопряжение удалено.",
-    "Отзыв не подтверждён. Проверьте список устройств в PersonalContext.");
+    "Отзыв не подтверждён. Повторите попытку или проверьте список устройств в PersonalContext.");
 });
 document.getElementById("disconnect").addEventListener("click", () => {
   void perform({ action: "disconnect" }, "Подключение забыто на этом браузере; доступ на сервере не отозван.", "Не удалось забыть подключение.");
