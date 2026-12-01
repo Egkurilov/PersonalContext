@@ -21,3 +21,11 @@ subscribe to events, request permissions or register a collector.
 4. Document any parity limitations. Trusted provenance, authenticated policy,
    DOM-text extraction, integration and privacy review remain prerequisites for
    real collection; matching a finite test corpus is not proof of equivalence.
+5. Add a dormant web-visit queue path that checks a caller-attested policy and
+   lifecycle fence before requesting synthetic metadata, sanitizes it before
+   serialization, creates a bounded schema-valid point event with a stable key,
+   and rechecks authorization, expiry and cancellation in guarded enqueue.
+   Test denial before metadata access, privacy filtering, duplicate retry,
+   policy/lifecycle races and server-model compatibility. The caller must attest
+   source, private state, sensitivity and policy provenance; the production
+   extension remains disconnected and server collection remains disabled.

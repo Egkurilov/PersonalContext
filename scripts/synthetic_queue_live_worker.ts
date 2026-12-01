@@ -5,6 +5,7 @@ import { authorizeQueue } from "../extensions/browser/core/queue/gate.ts";
 import { deliverQueue } from "../extensions/browser/core/queue/delivery.ts";
 import { pendingBatch } from "../extensions/browser/core/queue/pending.ts";
 import { confirmPending } from "../extensions/browser/core/queue/confirm.ts";
+import { syntheticLiveVisit } from "./synthetic_live_visit.ts";
 
 const limits = { maxBytes: 100_000, maxAgeMs: 600_000 }, clock = () => Date.now();
 const realFetch = globalThis.fetch;
@@ -15,7 +16,9 @@ async function exercise(action: string, fixture: any): Promise<string> {
     let data = await chrome.storage.local.get(["epoch", "fixture", "requests", "committed"]);
     if (action === "setup") {
       const epoch = await authorizeQueue(db, clock(), limits, 0);
-      for (const event of fixture.events) await enqueue(db, { id: event.event_id, payload: JSON.stringify(event) }, clock(), limits, epoch);
+      await syntheticLiveVisit(db, epoch, fixture.events[0], limits, clock);
+      const event = fixture.events[1];
+      await enqueue(db, { id: event.event_id, payload: JSON.stringify(event) }, clock(), limits, epoch);
       await chrome.storage.local.set({ epoch, fixture, requests: [], committed: false });
       data = await chrome.storage.local.get(["epoch", "fixture", "requests", "committed"]);
     }

@@ -8,9 +8,19 @@ type BrowserApi = {
   tabs: { query: (query: { active: true; windowId: number }) => Promise<unknown> };
   idle: { queryState: (seconds: number) => Promise<unknown> };
 };
-type Eligibility = { tabId: number; windowId: number; revision: LifecycleRevision };
+export type Eligibility = Readonly<{ tabId: number; windowId: number; revision: LifecycleRevision }>;
 type Sample = Omit<Eligibility, "revision">;
 const validId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const issued = new WeakSet<object>();
+
+/** Local race guard only; the caller must supply authentic browser APIs. */
+export function isEligible(value: unknown, fence: LifecycleFence): value is Eligibility {
+  try {
+    if (!value || typeof value !== "object" || !issued.has(value)) return false;
+    const snapshot = value as Eligibility;
+    return !snapshot.revision.signal.aborted && fence.valid(snapshot.revision);
+  } catch { return false; }
+}
 
 /** Caller must supply the actual trusted APIs, current authorization and revocation-linked cancellation. */
 export function createEligibilityReader(browser: BrowserApi, fence: LifecycleFence | null): (signal: AbortSignal,
@@ -56,7 +66,10 @@ export function createEligibilityReader(browser: BrowserApi, fence: LifecycleFen
     void work.then(() => { active = false; }, () => { active = false; });
     try {
       const result = await untilStopped(work, deadline);
-      return result.finished && !deadline.aborted && fence?.valid(revision) ? result.value : null;
+      if (!result.finished || deadline.aborted || !fence?.valid(revision) || !result.value) return null;
+      const snapshot = Object.freeze(result.value);
+      issued.add(snapshot);
+      return snapshot;
     } catch { return null; }
   };
 }
