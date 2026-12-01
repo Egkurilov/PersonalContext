@@ -17,16 +17,20 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 
 
 def delete_one(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, token: object,
-               csrf: object, event_id: object, now: int, clock: Callable[[], int]) -> bool:
+               csrf: object, event_id: object, now: int, clock: Callable[[], int],
+               expected_content: int | None = None) -> bool:
     """On the single writer: authenticate, pause, mark durably, then reconcile."""
     if (connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,)
-            or not isinstance(event_id, str) or len(event_id) != 36):
+            or not isinstance(event_id, str) or len(event_id) != 36
+            or (expected_content is not None and (type(expected_content) is not int or expected_content not in (0, 1)))):
         return False
     connection.execute("BEGIN IMMEDIATE")
     try:
         if (not authorize_mutation(connection, token, csrf, now)
                 or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)]
                 or not supported_tables(connection)
+                or (expected_content is not None and connection.execute(
+                    "SELECT EXISTS(SELECT 1 FROM contents WHERE event_id=?)", (event_id,)).fetchone()[0] != expected_content)
                 or connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
             return False
         generation = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
@@ -50,6 +54,8 @@ def delete_one(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatc
             if (not authorize_mutation(connection, token, csrf, now)
                     or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)]
                     or not supported_tables(connection)
+                    or (expected_content is not None and connection.execute(
+                        "SELECT EXISTS(SELECT 1 FROM contents WHERE event_id=?)", (event_id,)).fetchone()[0] != expected_content)
                     or connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone() != generation
                     or current != row or connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
                 return False
