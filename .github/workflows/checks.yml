@@ -85,13 +85,18 @@ jobs:
         run: uv run python scripts/smoke_frozen_restore.py
 
       - if: runner.os == 'Windows'
+        timeout-minutes: 20
         shell: pwsh
         run: |
+          Write-Host 'Installer stage: prepare compiler'
           $compiler = & ./scripts/ensure_inno.ps1
+          Write-Host 'Installer stage: compile'
           & $compiler /Qp installer/PersonalContext.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host 'Installer stage: autostart ownership smoke'
           uv run python scripts/smoke_autostart_ownership.py $compiler
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host 'Installer stage: reproducibility smoke'
           uv run python scripts/smoke_installer_repro.py $compiler
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - if: runner.os == 'Windows'
