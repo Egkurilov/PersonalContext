@@ -33,15 +33,20 @@ class AuditRetentionTests(unittest.IsolatedAsyncioTestCase):
                 await writer.submit(partial(insert, now=1001))
                 clock = [1001 + RETENTION]
                 housekeeping = AuditHousekeeping(writer, clock=lambda: clock[0], interval=0.05)
-                await housekeeping.start()
-                count = lambda connection: connection.execute("SELECT count(*) FROM security_audit").fetchone()[0]
-                self.assertEqual(await writer.submit(count), 1)
-                clock[0] += 1
-                for _ in range(20):
-                    if await writer.submit(count) == 0:
-                        break
-                    await asyncio.sleep(0.02)
-                self.assertEqual(await writer.submit(count), 0)
+                with patch("personalcontext.audit.retention._WARMUP", 0):
+                    await housekeeping.start()
+                    count = lambda connection: connection.execute("SELECT count(*) FROM security_audit").fetchone()[0]
+                    for _ in range(50):
+                        if await writer.submit(count) == 1:
+                            break
+                        await asyncio.sleep(0.02)
+                    self.assertEqual(await writer.submit(count), 1)
+                    clock[0] += 1
+                    for _ in range(50):
+                        if await writer.submit(count) == 0:
+                            break
+                        await asyncio.sleep(0.02)
+                    self.assertEqual(await writer.submit(count), 0)
             finally:
                 if housekeeping is not None:
                     await housekeeping.stop()
@@ -58,7 +63,8 @@ class AuditRetentionTests(unittest.IsolatedAsyncioTestCase):
             housekeeping = AuditHousekeeping(writer, interval=0.02, on_failure=latch.pause)
             try:
                 await housekeeping.start()
-                with (patch("personalcontext.audit.retention.prune_audit", side_effect=RuntimeError("synthetic")),
+                with (patch("personalcontext.audit.retention._WARMUP", 0),
+                      patch("personalcontext.audit.retention.prune_audit", side_effect=RuntimeError("synthetic")),
                       self.assertRaises(RuntimeError)):
                     await asyncio.wait_for(housekeeping.task, timeout=2)
                 self.assertTrue(latch.is_paused())
@@ -71,7 +77,7 @@ class AuditStartupTests(unittest.TestCase):
     def test_retention_failure_prevents_app_start(self):
         with tempfile.TemporaryDirectory() as directory:
             app = create_app(Path(directory) / "context.db")
-            with (patch("personalcontext.audit.retention.prune_audit", side_effect=RuntimeError("synthetic error")),
+            with (patch("personalcontext.audit.retention.check_audit_clock", side_effect=RuntimeError("synthetic error")),
                   self.assertRaisesRegex(RuntimeError, "synthetic error"), TestClient(app)):
                 pass
 

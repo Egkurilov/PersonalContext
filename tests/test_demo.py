@@ -19,7 +19,7 @@ class DemoTests(unittest.TestCase):
             with TestClient(create_app(production), base_url="http://127.0.0.1:17890", client=("127.0.0.1", 1)) as client:
                 self.assertEqual(client.get("/api/v1/demo").status_code, 404)
             with closing(sqlite3.connect(production)) as connection:
-                self.assertEqual(connection.execute("SELECT count(*) FROM app_metadata").fetchone()[0], 0)
+                self.assertEqual(connection.execute("SELECT key FROM app_metadata").fetchall(), [])
             for _ in range(2):
                 with TestClient(create_app(demo, demo=True), base_url="http://127.0.0.1:17890", client=("127.0.0.1", 1)) as client:
                     response = client.get("/api/v1/demo")
@@ -29,7 +29,8 @@ class DemoTests(unittest.TestCase):
                     self.assertEqual(len(body["items"]), 2)
                     self.assertTrue(all(item.startswith(("Синтетический", "Synthetic")) for item in body["items"]))
             with closing(sqlite3.connect(demo)) as connection:
-                self.assertEqual(connection.execute("SELECT count(*) FROM app_metadata").fetchone()[0], 1)
+                self.assertEqual(connection.execute("SELECT key FROM app_metadata ORDER BY key").fetchall(),
+                                 [("demo.seed.v1",)])
 
     def test_unexpected_seed_fails_closed_without_overwriting(self):
         with tempfile.TemporaryDirectory() as directory:

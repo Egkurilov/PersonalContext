@@ -6,16 +6,37 @@ import sqlite3
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from functools import partial
 
 from personalcontext.audit.record import RETENTION
+from personalcontext.audit.retention_clock import (
+    observe_cleanup_time,
+    validate_cleanup_time,
+)
 from personalcontext.jobs.writer import Writer
+
+_BATCH = 400
+_TOLERANCE = 5
+_WARMUP = 60.0
+
+
+def _monotonic() -> float:
+    return time.monotonic()
 
 
 def prune_audit(connection: sqlite3.Connection, now: int) -> int:
     if type(now) is not int or not 0 <= now <= 2**53 - 1:
         raise ValueError("Invalid audit clock")
     connection.execute("BEGIN IMMEDIATE")
-    return connection.execute("DELETE FROM security_audit WHERE occurred_at < ?", (now - RETENTION,)).rowcount
+    observe_cleanup_time(connection, now)
+    return connection.execute("DELETE FROM security_audit WHERE id IN (SELECT id FROM security_audit "
+                              "WHERE occurred_at < ? ORDER BY occurred_at,id LIMIT ?)", (now - RETENTION, _BATCH)).rowcount
+
+
+def check_audit_clock(connection: sqlite3.Connection, now: int) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    validate_cleanup_time(connection, now)
+    connection.execute("SELECT id,occurred_at FROM security_audit LIMIT 0")
 
 
 class AuditHousekeeping:
@@ -31,14 +52,27 @@ class AuditHousekeeping:
         self.task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
-        await self.writer.submit(lambda connection: prune_audit(connection, self.clock()))
-        self.task = asyncio.create_task(self._run(), name="audit-retention")
+        wall, mono = self.clock(), _monotonic()
+        if type(wall) is not int or not 0 <= wall <= 2**53 - 1 or not math.isfinite(mono):
+            raise ValueError("Invalid audit clock")
+        await self.writer.submit(partial(check_audit_clock, now=wall))
+        self.task = asyncio.create_task(self._run(wall, mono), name="audit-retention")
 
-    async def _run(self) -> None:
+    async def _run(self, anchor_wall: int, anchor_mono: float) -> None:
+        last_wall, last_mono = anchor_wall, anchor_mono
+        removed, warming = 0, True
         try:
             while True:
-                await asyncio.sleep(self.interval)
-                await self.writer.submit(lambda connection: prune_audit(connection, self.clock()))
+                await asyncio.sleep(min(1, self.interval) if warming or removed == _BATCH else self.interval)
+                wall, mono = self.clock(), _monotonic()
+                if (type(wall) is not int or not 0 <= wall <= 2**53 - 1 or not math.isfinite(mono)
+                        or mono < last_mono or wall < last_wall
+                        or wall - anchor_wall > mono - anchor_mono + _TOLERANCE):
+                    raise RuntimeError("Audit clock unavailable")
+                if not warming or mono - anchor_mono >= _WARMUP:
+                    removed = await self.writer.submit(partial(prune_audit, now=wall))
+                    warming = False
+                last_wall, last_mono = wall, mono
         finally:
             if not self.stopping and self.on_failure is not None:
                 self.on_failure()
