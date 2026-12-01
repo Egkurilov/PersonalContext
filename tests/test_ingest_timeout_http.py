@@ -23,12 +23,13 @@ class IngestTimeoutHttpTests(unittest.TestCase):
         device, _source, _event = self.prepare_event()
         app, called = self.client.app, []
         app.state.ingest_classifier = lambda *_args: called.append(True)
-        closed = []
+        started, closed = [], []
 
         async def chunks():
             try:
+                started.append(True)
                 yield b"synthetic-private-canary"
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(1)
                 yield b"unread"
             finally:
                 closed.append(True)
@@ -40,12 +41,13 @@ class IngestTimeoutHttpTests(unittest.TestCase):
                     "Authorization": "Bearer " + device["token"], "X-Device-Id": device["device_id"],
                     "Content-Type": "application/json"})
 
-        with patch("personalcontext.ingest.transport.stream._BODY_TIMEOUT", 0.02):
+        with patch("personalcontext.ingest.transport.stream._BODY_TIMEOUT", 0.25):
             response = self.client.portal.call(request)
         self.assertEqual(response.status_code, 408)
         self.assertEqual(response.json(), {"error": "request_timeout"})
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertNotIn("synthetic-private-canary", response.text)
         self.assertEqual(called, [])
+        self.assertEqual(started, [True])
         self.assertEqual(closed, [True])
         self.assert_empty()
