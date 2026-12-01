@@ -2,7 +2,6 @@
 
 import asyncio
 import sqlite3
-from functools import partial
 from typing import cast
 from uuid import UUID
 
@@ -12,9 +11,9 @@ from fastapi.responses import Response
 from personalcontext.auth.http_input import read_json
 from personalcontext.auth.http_routes import check_origin, error
 from personalcontext.ingest.deletion.content_quiesced import delete_content_quiesced
-from personalcontext.ingest.deletion.preview.snapshot import Scope, snapshot
+from personalcontext.ingest.deletion.preview.guarded import guarded_snapshot
+from personalcontext.ingest.deletion.preview.snapshot import Scope
 from personalcontext.ingest.deletion.quiesced import delete_quiesced
-from personalcontext.privacy.runtime.read_guard import read_epoch
 
 router = APIRouter(prefix="/api/v1/privacy")
 
@@ -39,11 +38,8 @@ async def _execute(request: Request, event_id: str, scope: Scope, counts: dict[s
     app, scheduler = request.app, request.app.state.scheduler
     try:
         latch = app.state.capture_latch
-        epoch = read_epoch(latch)
-        if epoch is None:
-            return 503
-        current = await scheduler.writer.submit_rejectable(partial(snapshot, token=token, csrf=csrf, event_id=event_id,
-                                                                   scope=scope, latch=latch, epoch=epoch))
+        current = await guarded_snapshot(scheduler.writer, latch, app.state.deletion_root,
+                                         token=token, csrf=csrf, event_id=event_id, scope=scope)
         if current is None:
             return 403
         if not current.current(latch):
