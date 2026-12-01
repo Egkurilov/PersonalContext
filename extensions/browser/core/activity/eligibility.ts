@@ -1,5 +1,6 @@
 /** Dormant snapshots only. No listener or permission request is registered. */
 import { permitted, untilStopped } from "../../../../frontend/src/ingestRetryWait.ts";
+import type { LifecycleFence } from "./lifecycle.ts";
 
 type BrowserApi = {
   permissions: { contains: (query: { permissions: string[] }) => Promise<unknown> };
@@ -7,25 +8,28 @@ type BrowserApi = {
   tabs: { query: (query: { active: true; windowId: number }) => Promise<unknown> };
   idle: { queryState: (seconds: number) => Promise<unknown> };
 };
-type Eligibility = { tabId: number; windowId: number };
+type Eligibility = { tabId: number; windowId: number; revision: object };
+type Sample = Omit<Eligibility, "revision">;
 const validId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /** Caller must supply the actual trusted APIs, current authorization and revocation-linked cancellation. */
-export function createEligibilityReader(browser: BrowserApi): (signal: AbortSignal,
+export function createEligibilityReader(browser: BrowserApi, fence: LifecycleFence | null): (signal: AbortSignal,
   allowed: (signal: AbortSignal) => Promise<boolean>) => Promise<Eligibility | null> {
   let active = false;
   return async (signal, allowed) => {
     if (active || !(signal instanceof AbortSignal) || signal.aborted || typeof allowed !== "function") return null;
+    let revision: object | null;
+    try { revision = fence?.snapshot() ?? null; if (!revision || !fence?.valid(revision)) return null; } catch { return null; }
     let deadline: AbortSignal;
     try { deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)]); } catch { return null; }
     active = true;
     const work = (async (): Promise<Eligibility | null> => {
       try {
         const check = async (): Promise<void> => {
-          if (!await permitted(allowed, deadline) || deadline.aborted
-            || await browser.permissions.contains({ permissions: ["idle"] }) !== true || deadline.aborted) throw new Error();
+          if (!fence?.valid(revision) || !await permitted(allowed, deadline) || deadline.aborted || !fence.valid(revision)
+            || await browser.permissions.contains({ permissions: ["idle"] }) !== true || deadline.aborted || !fence.valid(revision)) throw new Error();
         };
-        const sample = async (): Promise<Eligibility> => {
+        const sample = async (): Promise<Sample> => {
           await check();
           if (await browser.idle.queryState(60) !== "active" || deadline.aborted) throw new Error();
           await check();
@@ -45,13 +49,14 @@ export function createEligibilityReader(browser: BrowserApi): (signal: AbortSign
         };
         const first = await sample(), second = await sample();
         await check();
-        return first.tabId === second.tabId && first.windowId === second.windowId ? second : null;
+        return first.tabId === second.tabId && first.windowId === second.windowId && revision
+          ? { ...second, revision } : null;
       } catch { return null; }
     })();
     void work.then(() => { active = false; }, () => { active = false; });
     try {
       const result = await untilStopped(work, deadline);
-      return result.finished && !deadline.aborted ? result.value : null;
+      return result.finished && !deadline.aborted && fence?.valid(revision) ? result.value : null;
     } catch { return null; }
   };
 }
