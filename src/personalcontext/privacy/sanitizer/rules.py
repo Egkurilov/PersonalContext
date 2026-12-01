@@ -67,7 +67,10 @@ def domain_allowed(host: str, context: SanitizerContext) -> bool:
     if any(host == denied or host.endswith("." + denied) for denied in context.denied_domains):
         return False
     try:
-        labels = (label.encode("ascii").decode("idna").casefold() for label in host.split("."))
+        # Plain lowercase ASCII labels have identical IDNA and casefold output.
+        # Hyphenated punycode, digits, subclasses and all other forms keep the full path.
+        labels = (host.split(".") if type(host) is str and _PLAIN_DOMAIN.fullmatch(host) else
+                  (label.encode("ascii").decode("idna").casefold() for label in host.split(".")))
         return not any(label in _BLOCKED_LABELS or label.startswith(("bank", "банк")) for label in labels)
     except UnicodeError:
         return False
