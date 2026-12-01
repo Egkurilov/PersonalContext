@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Literal, TypedDict
 
 from personalcontext.auth.owner_sessions import authorize_mutation
+from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.privacy.runtime.latch import CaptureLatch
 from personalcontext.privacy.runtime.read_guard import read_current
@@ -30,6 +31,8 @@ class PreviewSnapshot:
     observed_at: int
     expires_at: int | None
     epoch: int
+    binding: str | None
+    identity: tuple[str, str] | None
 
     def current(self, latch: CaptureLatch) -> bool:
         now = _now()
@@ -48,11 +51,18 @@ def snapshot(connection: sqlite3.Connection, *, token: object, csrf: object, eve
     if connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)] or not supported_tables(connection):
         raise ValueError("Preview unavailable")
     row = connection.execute(
-        "SELECT e.expires_at,c.expires_at,c.event_id IS NOT NULL,j.idempotency_key IS NOT NULL "
+        "SELECT e.expires_at,c.expires_at,c.event_id IS NOT NULL,j.idempotency_key IS NOT NULL,e.source_id,e.source_event_key "
         "FROM events e LEFT JOIN contents c ON c.event_id=e.event_id "
         "LEFT JOIN jobs j ON j.idempotency_key=e.job_key WHERE e.event_id=?", (event_id,),
     ).fetchone()
     if row is None and connection.execute("SELECT 1 FROM contents WHERE event_id=?", (event_id,)).fetchone() is not None:
+        raise RuntimeError("Preview unavailable")
+    binding_row = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
+    binding = binding_row[0] if binding_row is not None else None
+    if ((binding is None and row is not None) or (binding is not None and
+            (not isinstance(binding, str) or _GENERATION.fullmatch(binding) is None))):
+        raise RuntimeError("Preview unavailable")
+    if row is not None and (not isinstance(row[4], str) or not isinstance(row[5], str)):
         raise RuntimeError("Preview unavailable")
     later = _now()
     if not read_current(latch, epoch):
@@ -65,4 +75,4 @@ def snapshot(connection: sqlite3.Connection, *, token: object, csrf: object, eve
     value: Preview = {"scope": scope, "events": int(row is not None and scope == "event"),
                       "contents": int(row is not None and row[2]), "jobs": int(row is not None and scope == "event" and row[3])}
     expiry = min(row[0], row[1]) if row is not None and row[2] else row[0] if row is not None else None
-    return PreviewSnapshot(value, later, expiry, epoch)
+    return PreviewSnapshot(value, later, expiry, epoch, binding, (row[4], row[5]) if row is not None else None)

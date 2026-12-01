@@ -23,6 +23,8 @@ class PreviewWriterTests(unittest.IsolatedAsyncioTestCase):
             db.execute("ALTER TABLE events ADD COLUMN event_id TEXT")
             db.execute("ALTER TABLE events ADD COLUMN job_key TEXT")
             db.execute("ALTER TABLE events ADD COLUMN expires_at INTEGER")
+            db.execute("ALTER TABLE events ADD COLUMN source_id TEXT")
+            db.execute("ALTER TABLE events ADD COLUMN source_event_key TEXT")
             db.execute("CREATE TABLE contents(event_id TEXT,expires_at INTEGER)")
             db.execute("CREATE TABLE jobs(idempotency_key TEXT)")
         await self.writer.submit(schema)
