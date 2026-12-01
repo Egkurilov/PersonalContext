@@ -34,8 +34,9 @@ _INITIALIZED = b"PCDS\x01"
 
 def _read(path: Path, limit: int) -> bytes:
     with path.open("rb") as source:
-        value = source.read(limit + 1)
-    if not value or len(value) > limit:
+        size = os.fstat(source.fileno()).st_size
+        value = source.read(size + 1) if 0 < size <= limit else b""
+    if not value or len(value) != size:
         raise ValueError("Invalid deletion storage")
     return value
 
