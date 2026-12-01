@@ -17,3 +17,7 @@ export async function matchBatch(store: IDBObjectStore, sent: QueueItem[]): Prom
   }
   return items;
 }
+
+export function requireUnexpired(items: QueueItem[], now: number, maxAgeMs: number): void {
+  if (!Number.isSafeInteger(now) || items.some((item) => item.created > now || now - item.created >= maxAgeMs)) throw new Error();
+}

@@ -35,7 +35,7 @@ export async function deliverQueue(db: IDBDatabase, options: Options): Promise<D
     if (!queued.items.length) return { kind: "empty" };
     const batch = prepareBatch(queued.items, options.device);
     if (signal.aborted) throw new Error();
-    claim = await claimDelivery(db, batch.selected, options.clock(), options.limits, options.epoch);
+    claim = await claimDelivery(db, batch.selected, options.clock(), options.limits, options.epoch, options.clock);
     if (signal.aborted) throw new Error();
     dispatched = true;
     const response = await sendIngestBatchWithRetry(options.device, options.token, batch.events,

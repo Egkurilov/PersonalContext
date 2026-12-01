@@ -38,7 +38,7 @@ test("delivers an immutable batch and retains unconfirmed records", async () => 
   assert.equal(fetch.mock.callCount(), 1);
   const second = await openQueue(indexedDB, db.name);
   const pending = (await snapshot(second, 100, limits, epoch)).items;
-  await assert.rejects(claimDelivery(second, pending, 100, limits, epoch));
+  await assert.rejects(claimDelivery(second, pending, 100, limits, epoch, () => 100));
   second.close();
   db.close();
 });

@@ -51,7 +51,7 @@ test("cancellation after claim but before dispatch releases the known-unsent cla
   await assert.rejects(deliverQueue(db, { ...options(epoch), signal: controller.signal, clock }));
   assert.equal(fetch.mock.callCount(), 0);
   const sent = (await snapshot(db, 100, limits, epoch)).items;
-  const claim = await claimDelivery(db, sent, 100, limits, epoch);
+  const claim = await claimDelivery(db, sent, 100, limits, epoch, () => 100);
   await releaseUnsent(db, claim, 100, limits);
   db.close();
 });

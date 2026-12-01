@@ -18,7 +18,7 @@ const open = async () => {
 const enqueue = (db, value, now, opts) => rawEnqueue(db, value, now, opts, epochs.get(db));
 const snapshot = (db, now, opts) => rawSnapshot(db, now, opts, epochs.get(db));
 const applyOutcome = async (db, sent, response, now, opts) => {
-  const claim = await claimDelivery(db, sent, now, opts, epochs.get(db));
+  const claim = await claimDelivery(db, sent, now, opts, epochs.get(db), () => now);
   try { return await rawOutcome(db, sent, response, now, opts, epochs.get(db), claim); }
   finally { await releaseUnsent(db, claim, now, opts).catch(() => {}); }
 };
@@ -54,7 +54,7 @@ test("old acknowledgement cannot delete a same-id replacement", async () => {
   const db = await open();
   await enqueue(db, { id: "event-a", payload: "same" }, 10, options);
   const sent = (await snapshot(db, 10, options)).items;
-  const claim = await claimDelivery(db, sent, 10, options, epochs.get(db));
+  const claim = await claimDelivery(db, sent, 10, options, epochs.get(db), () => 10);
   await new Promise((resolve, reject) => {
     const tx = db.transaction("items", "readwrite");
     tx.objectStore("items").delete("event-a");
