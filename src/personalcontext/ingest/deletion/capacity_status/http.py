@@ -35,7 +35,7 @@ async def _read(writer: Writer, token: object, gate: DeletionGate) -> CapacitySn
         snapshot = await asyncio.wrap_future(reader)
         if snapshot is None:
             return None
-        final = writer.submit_future(partial(authorize_capacity, token=token, minimum=snapshot["observed_at"]))
+        final = writer.submit_future_rejectable(partial(authorize_capacity, token=token, minimum=snapshot["observed_at"]))
         flight.track(final)
         return snapshot if await asyncio.wrap_future(final) else None
     try:
@@ -60,7 +60,7 @@ async def capacity(request: Request) -> Response:
     token = request.cookies.get("pc_session")
     try:
         writer = request.app.state.scheduler.writer
-        if not await writer.submit(partial(authorize_capacity, token=token)):
+        if not await writer.submit_rejectable(partial(authorize_capacity, token=token)):
             return error(401, "unauthorized")
         gate = DeletionGate(request.app.state.deletion_root, request.app.state.capture_latch)
         snapshot = await _read(writer, token, gate)

@@ -1,5 +1,6 @@
 """Owner receives a bounded snapshot of automatic retention scheduling."""
 
+import threading
 import time
 import unittest
 from functools import partial
@@ -52,3 +53,29 @@ class RetentionStatusHttpTests(unittest.TestCase):
             self.assertEqual(self.client.get(PATH).status_code, 503)
         count = self.write(lambda db: db.execute("SELECT count(*) FROM jobs").fetchone()[0])
         self.assertEqual(count, 1)
+
+    def test_full_writer_queue_rejects_status_without_failing_closed(self):
+        writer = self.client.app.state.scheduler.writer
+        entered, release = threading.Event(), threading.Event()
+        generation = self.client.app.state.capture_latch.generation()
+        pending = []
+
+        def block(_db):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("Synthetic timeout")
+
+        try:
+            pending.append(writer.submit_future(block))
+            self.assertTrue(entered.wait(2))
+            pending.extend(writer.submit_future(lambda _db: None) for _ in range(writer.queue.maxsize))
+            with patch.object(writer, "on_storage_failure") as failed:
+                for path in (PATH, "/api/v1/jobs/status", "/api/v1/privacy/deletion-journal/capacity"):
+                    with self.subTest(path=path):
+                        self.assertEqual(self.client.get(path).status_code, 503)
+                failed.assert_not_called()
+            self.assertEqual(self.client.app.state.capture_latch.generation(), generation)
+        finally:
+            release.set()
+            for future in pending:
+                future.result(timeout=5)

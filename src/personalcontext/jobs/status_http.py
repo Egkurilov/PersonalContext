@@ -36,7 +36,7 @@ async def _guarded_count(writer: Writer, token: object, gate: DeletionGate) -> d
         snapshot = await asyncio.wrap_future(reader)
         if snapshot is None:
             return None
-        written = writer.submit_future(partial(status_completion, token=token, gate=gate, snapshot=snapshot))
+        written = writer.submit_future_rejectable(partial(status_completion, token=token, gate=gate, snapshot=snapshot))
         flight.track(written)
         return await asyncio.wrap_future(written)
 
@@ -65,7 +65,7 @@ async def status(request: Request) -> Response:
 
     try:
         writer = request.app.state.scheduler.writer
-        authorized, empty = await writer.submit(partial(status_authorization, token=token))
+        authorized, empty = await writer.submit_rejectable(partial(status_authorization, token=token))
         if not authorized:
             return error(401, "unauthorized")
         gate = DeletionGate(request.app.state.deletion_root, request.app.state.capture_latch)

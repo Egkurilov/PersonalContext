@@ -41,7 +41,7 @@ async def status(request: Request) -> Response:
         return error(400, "invalid_request")
     scheduler = request.app.state.scheduler
     try:
-        state = await scheduler.writer.submit(partial(retention_snapshot, token=request.cookies.get("pc_session")))
+        state = await scheduler.writer.submit_rejectable(partial(retention_snapshot, token=request.cookies.get("pc_session")))
     except (sqlite3.Error, RuntimeError, ValueError):
         return error(503, "unavailable")
     if state is None:

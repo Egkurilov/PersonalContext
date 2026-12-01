@@ -31,6 +31,6 @@
 
 ### Task 3: Review and handoff
 
-- [ ] Run focused retention and authorization tests, Ruff, MyPy and relevant frontend checks; record actual results and limitations in PR #38 and issue #3.
-- [ ] Inspect `git status --short`, file line counts and `git diff --check`; stage only the planned files and commit with `git commit -m "Expose owner retention scheduling status"`.
-- [ ] Push the existing `codex/pc-003-ingest-ledger` branch and inspect CI for the new head. Keep real collection disabled and do not claim the deferred second-device check.
+- [x] Run focused retention and authorization tests, Ruff, MyPy and relevant frontend checks; record actual results and limitations in PR #38 and issue #3.
+- [x] Inspect `git status --short`, file line counts and `git diff --check`; stage only the planned files and commit with `git commit -m "Expose owner retention scheduling status"`.
+- [x] Push the existing `codex/pc-003-ingest-ledger` branch and inspect CI for the new head. Keep real collection disabled and do not claim the deferred second-device check.

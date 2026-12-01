@@ -98,6 +98,8 @@ class Writer:
     def submit_future(self, operation: Callable[[sqlite3.Connection], T]) -> Future[T]:
         return submit_future(self, operation, rejectable=False)
 
+    def submit_future_rejectable(self, operation: Callable[[sqlite3.Connection], T]) -> Future[T]:
+        return submit_future(self, operation, rejectable=True)
     async def submit(self, operation: Callable[[sqlite3.Connection], T]) -> T:
         return await asyncio.wrap_future(self.submit_future(operation))
 
