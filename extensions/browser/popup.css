@@ -1,0 +1,7 @@
+body { font: 14px system-ui, sans-serif; width: 340px; padding: 12px; color: #17213a; }
+h1 { font-size: 19px; }
+p { line-height: 1.4; }
+code { overflow-wrap: anywhere; }
+label, input { display: block; }
+input { box-sizing: border-box; width: 100%; margin: 6px 0; }
+button { margin: 5px 5px 5px 0; padding: 6px 10px; }
