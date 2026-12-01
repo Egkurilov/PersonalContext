@@ -84,7 +84,8 @@ async def _ingest_batch(request: Request) -> Response:
         content_types = request.headers.getlist("content-type")
         if len(content_types) != 1 or content_types[0].split(";", 1)[0].strip().lower() != "application/json":
             return error(400, "invalid_request")
-        raw = await read_active_body(request.stream(), latch, ticket)
+        raw = await read_active_body(request.stream(), latch, ticket,
+                                     on_detached=request.scope["personalcontext.ingest_detach"])
         values = parse(raw)
         indices, filtered, context, codes = await writer.submit_rejectable(lambda c: prepare_authorized(c, values, token=token,
             device_id=device_id, origin=origin, latch=latch, ticket=ticket, gate=gate, classifier=classifier))

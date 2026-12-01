@@ -16,11 +16,11 @@ def check_default_capacity(test, port, headers, device, app):
     entered, all_reading = [], threading.Event()
     original = ingest_http.read_active_body
 
-    async def observe(*args):
+    async def observe(*args, **kwargs):
         entered.append(True)
         if len(entered) == 16:
             all_reading.set()
-        return await original(*args)
+        return await original(*args, **kwargs)
 
     with (patch.object(ingest_http, "read_active_body", observe),
           patch("personalcontext.ingest.transport.stream._BODY_TIMEOUT", 60), ExitStack() as stack):

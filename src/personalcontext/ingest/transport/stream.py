@@ -1,7 +1,8 @@
 """Stop consuming a batch if its original capture authorization is revoked."""
 
 import asyncio
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterable, Callable
+from contextlib import aclosing
 
 from personalcontext.ingest.transport.body import read_bounded_body
 from personalcontext.privacy.runtime.latch import CaptureLatch
@@ -18,26 +19,51 @@ class BodyReadTimeout(TimeoutError):
 _BODY_TIMEOUT = 30.0
 
 
-async def read_active_body(stream: AsyncIterable[bytes], latch: CaptureLatch, ticket: int) -> bytes:
-    async def checked() -> AsyncIterator[bytes]:
-        async for chunk in stream:
+async def read_active_body(stream: AsyncIterable[bytes], latch: CaptureLatch, ticket: int, *,
+                           on_detached: Callable[[asyncio.Task[bytes]], None] | None = None) -> bytes:
+    async def checked() -> AsyncGenerator[bytes]:
+        iterator = aiter(stream)
+        try:
+            async for chunk in iterator:
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    raise asyncio.CancelledError
+                if not latch.allows(ticket):
+                    raise CapturePaused("Capture paused")
+                yield chunk
             if not latch.allows(ticket):
                 raise CapturePaused("Capture paused")
-            yield chunk
-        if not latch.allows(ticket):
-            raise CapturePaused("Capture paused")
+        finally:
+            close = getattr(iterator, "aclose", None)
+            if close is not None:
+                await close()
 
     loop = asyncio.get_running_loop()
     expires = loop.time() + _BODY_TIMEOUT
-    deadline = asyncio.timeout_at(expires)
+
+    async def consume() -> bytes:
+        async with aclosing(checked()) as source:
+            return await read_bounded_body(source)
+
+    task = asyncio.create_task(consume())
+
+    def detach() -> None:
+        task.cancel()
+        if on_detached is not None:
+            on_detached(task)
+        else:
+            task.add_done_callback(lambda finished: None if finished.cancelled() else finished.exception())
+
     try:
-        async with deadline:
-            body = await read_bounded_body(checked())
-    except TimeoutError:
-        if not deadline.expired():
-            raise
-        raise BodyReadTimeout("Ingest body timed out") from None
-    if deadline.expired() or loop.time() >= expires:
+        done, _ = await asyncio.wait({task}, timeout=max(0, expires - loop.time()))
+    except asyncio.CancelledError:
+        detach()
+        raise
+    if not done:
+        detach()
+        raise BodyReadTimeout("Ingest body timed out")
+    body = task.result()
+    if loop.time() >= expires:
         body = b""
         raise BodyReadTimeout("Ingest body timed out")
     return body

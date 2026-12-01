@@ -4,11 +4,27 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
+from personalcontext.ingest.transport.body import MAX_BODY_BYTES, BodyLimitExceeded
 from personalcontext.ingest.transport.stream import read_active_body
 from personalcontext.privacy.runtime.latch import CaptureLatch
 
 
 class IngestBodyTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_oversized_stream_is_closed_before_rejection(self):
+        latch = CaptureLatch()
+        self.assertTrue(latch.resume_if_unchanged(latch.generation()))
+        closed = asyncio.Event()
+
+        async def chunks():
+            try:
+                yield b"x" * (MAX_BODY_BYTES + 1)
+            finally:
+                closed.set()
+
+        with self.assertRaises(BodyLimitExceeded):
+            await read_active_body(chunks(), latch, latch.ticket())
+        self.assertTrue(closed.is_set())
+
     async def test_partial_body_is_rejected_when_total_read_deadline_expires(self):
         latch = CaptureLatch()
         self.assertTrue(latch.resume_if_unchanged(latch.generation()))
@@ -25,7 +41,7 @@ class IngestBodyTimeoutTests(unittest.IsolatedAsyncioTestCase):
         with (patch("personalcontext.ingest.transport.stream._BODY_TIMEOUT", 0.02),
               self.assertRaises(TimeoutError) as error):
             await read_active_body(chunks(), latch, latch.ticket())
-        self.assertTrue(cancelled.is_set())
+        await asyncio.wait_for(cancelled.wait(), 1)
         self.assertNotIn("synthetic-private-canary", repr(error.exception))
 
     async def test_cancellation_resistant_stream_cannot_return_expired_body(self):

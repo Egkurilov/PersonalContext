@@ -23,7 +23,7 @@ class IngestTimeoutHttpTests(unittest.TestCase):
         device, _source, _event = self.prepare_event()
         app, called = self.client.app, []
         app.state.ingest_classifier = lambda *_args: called.append(True)
-        started, closed = [], []
+        started, closed = [], asyncio.Event()
 
         async def chunks():
             try:
@@ -32,14 +32,16 @@ class IngestTimeoutHttpTests(unittest.TestCase):
                 await asyncio.sleep(1)
                 yield b"unread"
             finally:
-                closed.append(True)
+                closed.set()
 
         async def request():
             transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 1000))
             async with httpx.AsyncClient(transport=transport, base_url=ORIGIN) as client:
-                return await client.post("/api/v1/ingest/batch", content=chunks(), headers={
+                result = await client.post("/api/v1/ingest/batch", content=chunks(), headers={
                     "Authorization": "Bearer " + device["token"], "X-Device-Id": device["device_id"],
                     "Content-Type": "application/json"})
+                await asyncio.wait_for(closed.wait(), 3)
+                return result
 
         with patch("personalcontext.ingest.transport.stream._BODY_TIMEOUT", 0.25):
             response = self.client.portal.call(request)
@@ -49,5 +51,5 @@ class IngestTimeoutHttpTests(unittest.TestCase):
         self.assertNotIn("synthetic-private-canary", response.text)
         self.assertEqual(called, [])
         self.assertEqual(started, [True])
-        self.assertEqual(closed, [True])
+        self.assertTrue(closed.is_set())
         self.assert_empty()
