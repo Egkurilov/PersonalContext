@@ -22,7 +22,6 @@ class IngestOverloadTests(unittest.TestCase):
     create = fixture.IngestTransportEnabledTests.create
     enable_synthetic = fixture.IngestTransportEnabledTests.enable_synthetic
     post = fixture.IngestTransportEnabledTests.post
-
     def exercise(self, phase, *, pause_after=False, pause_during=False, classifier_failure=False):
         self.enable_synthetic()
         device = self.devices[0]
@@ -51,16 +50,15 @@ class IngestOverloadTests(unittest.TestCase):
                 self.assertEqual(connection.execute("SELECT count(*) FROM events").fetchone()[0], 0)
             return
         app.state.scheduler.poll_interval = 60
+        original_capacity = writer.queue.maxsize
         writer.queue.maxsize = 1
         started, release = threading.Event(), threading.Event()
         futures, calls = [], 0
         original = writer.submit_rejectable
-
         def blocker(_connection):
             started.set()
             if not release.wait(5):
                 raise TimeoutError("synthetic queue timeout")
-
         async def submit(operation):
             nonlocal calls
             calls += 1
@@ -72,7 +70,6 @@ class IngestOverloadTests(unittest.TestCase):
                 if pause_during:
                     app.state.capture_latch.pause()
             return await original(operation)
-
         try:
             with patch.object(writer, "submit_rejectable", side_effect=submit):
                 response = self.post(device, [event])
@@ -85,31 +82,34 @@ class IngestOverloadTests(unittest.TestCase):
                 self.assertEqual(connection.execute("SELECT count(*) FROM jobs").fetchone()[0], 0)
         finally:
             release.set()
-            for future in futures:
-                future.result(timeout=5)
+            try:
+                for future in futures:
+                    future.result(timeout=5)
+            finally:
+                writer.queue.maxsize = original_capacity
         if pause_after or pause_during:
             if pause_after:
                 app.state.capture_latch.pause()
             self.assertEqual(self.post(device, [event]).status_code, 403)
         else:
-            self.assertEqual(self.post(device, [event]).json()["results"], ["accepted"])
-            self.assertEqual(self.post(device, [event]).json()["results"], ["duplicate"])
+            accepted = self.post(device, [event])
+            self.assertEqual(accepted.status_code, 200, f"Unexpected accepted response status: {accepted.status_code}")
+            self.assertEqual(accepted.json()["results"], ["accepted"])
+            duplicate = self.post(device, [event])
+            self.assertEqual(duplicate.status_code, 200, f"Unexpected duplicate response status: {duplicate.status_code}")
+            self.assertEqual(duplicate.json()["results"], ["duplicate"])
 
     def test_overload_before_authorization(self):
         self.exercise(1)
-
     def test_overload_before_policy(self):
         self.exercise(2)
-
     def test_overload_before_journal_check(self):
         self.exercise(3)
 
     def test_overload_before_classification(self):
         self.exercise(4)
-
     def test_overload_before_commit(self):
         self.exercise(5)
-
     def test_later_pause_blocks_retry(self):
         self.exercise(5, pause_after=True)
 
