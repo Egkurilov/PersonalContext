@@ -24,26 +24,28 @@ def claim(connection: sqlite3.Connection, kinds: tuple[str, ...], lease_seconds:
     now = time.time()
     connection.execute("BEGIN IMMEDIATE")
     placeholders = ",".join("?" for _ in kinds)
-    row = connection.execute(
-        f"SELECT idempotency_key,kind,attempts FROM jobs WHERE kind IN ({placeholders}) "
-        "AND ((status='pending' AND retry_at<=?) OR (status='running' AND lease_until<=?)) "
-        "ORDER BY retry_at,idempotency_key LIMIT 1", (*kinds, now, now),
-    ).fetchone()
-    if row is None:
-        return None
-    key, kind, attempts = row
-    if attempts >= 5:
+    for _ in range(32):
+        row = connection.execute(
+            f"SELECT idempotency_key,kind,attempts FROM jobs WHERE kind IN ({placeholders}) "
+            "AND ((status='pending' AND retry_at<=?) OR (status='running' AND lease_until<=?)) "
+            "ORDER BY retry_at,idempotency_key LIMIT 1", (*kinds, now, now),
+        ).fetchone()
+        if row is None:
+            return None
+        key, kind, attempts = row
+        if attempts >= 5:
+            connection.execute(
+                "UPDATE jobs SET status='failed',lease_until=NULL,lease_token=NULL WHERE idempotency_key=?",
+                (key,),
+            )
+            continue
+        token = uuid.uuid4().hex
         connection.execute(
-            "UPDATE jobs SET status='failed',lease_until=NULL,lease_token=NULL WHERE idempotency_key=?",
-            (key,),
+            "UPDATE jobs SET status='running',attempts=?,lease_until=?,lease_token=? WHERE idempotency_key=?",
+            (attempts + 1, now + lease_seconds, token, key),
         )
-        return None
-    token = uuid.uuid4().hex
-    connection.execute(
-        "UPDATE jobs SET status='running',attempts=?,lease_until=?,lease_token=? WHERE idempotency_key=?",
-        (attempts + 1, now + lease_seconds, token, key),
-    )
-    return key, kind, attempts + 1, token
+        return key, kind, attempts + 1, token
+    return None
 
 
 def finish(connection: sqlite3.Connection, key: str, token: str, attempts: int, succeeded: bool) -> None:
