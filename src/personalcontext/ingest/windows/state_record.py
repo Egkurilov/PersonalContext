@@ -14,6 +14,6 @@ from personalcontext.privacy.capture_policy import CaptureRequest
 
 
 def record_state(connection: sqlite3.Connection, event: WindowsState, request: CaptureRequest,
-                 clock: Callable[[], datetime]) -> VisitResult | None:
+                 clock: Callable[[], datetime], *, insert: bool = True) -> VisitResult | None:
     info = preflight(connection, event, "windows", clock)
-    return record_sanitized(connection, event, request, {}, *info) if info else None
+    return record_sanitized(connection, event, request, {}, *info, insert=insert) if info else None

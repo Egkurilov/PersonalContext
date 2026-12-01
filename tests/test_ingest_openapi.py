@@ -9,6 +9,7 @@ from pydantic import TypeAdapter
 
 from personalcontext.app import create_app
 from personalcontext.contracts.ingest_batch import ImplementedBatch
+from personalcontext.contracts.ingest_confirmation import IngestConfirmation
 from personalcontext.contracts.ingest_result import IngestBatchResult
 from personalcontext.devices.scopes import valid_device_id
 from scripts.generate_ingest_openapi import build_document
@@ -37,6 +38,18 @@ class IngestOpenApiTests(unittest.TestCase):
             self.assertEqual(schemas[name], value)
             Draft202012Validator.check_schema(value)
         self.assertEqual(schemas["IngestBatchResult"], TypeAdapter(IngestBatchResult).json_schema())
+        confirm = document["paths"]["/api/v1/ingest/confirm"]["post"]
+        self.assertEqual(confirm["security"], route["security"])
+        self.assertEqual(confirm["requestBody"], route["requestBody"])
+        self.assertEqual(confirm["responses"]["200"]["content"]["application/json"]["schema"],
+                         {"$ref": "#/components/schemas/IngestConfirmation"})
+        self.assertEqual(schemas["IngestConfirmation"], TypeAdapter(IngestConfirmation).json_schema())
+
+    def test_confirmation_model_rejects_non_boolean_and_oversized_results(self):
+        self.assertEqual(IngestConfirmation.model_validate({"confirmed": [True, False]}).confirmed, [True, False])
+        for value in ({"confirmed": [1]}, {"confirmed": [True] * 101}, {"confirmed": [True], "echo": "synthetic"}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                IngestConfirmation.model_validate(value)
 
     def test_schemas_reference_only_declared_components(self):
         document = build_document()

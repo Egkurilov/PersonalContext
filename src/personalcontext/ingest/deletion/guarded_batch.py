@@ -15,11 +15,13 @@ from personalcontext.privacy.sanitizer.rules import SanitizerContext
 async def submit_journal_guarded_batch(writer: Writer, latch: CaptureLatch, token: object, device_id: object,
                                        raw: object, context: SanitizerContext, *, root: Path,
                                        origin: object = None, clock: Callable[[], datetime] | None = None,
-                                       _capture_ticket: int | None = None, _reject_overload: bool = False) -> list[VisitResult]:
+                                       _capture_ticket: int | None = None, _reject_overload: bool = False,
+                                       _confirm_only: bool = False) -> list[VisitResult]:
     gate = DeletionGate(root, latch)
     try:
         return await submit_visit_batch(writer, latch, token, device_id, raw, context, origin=origin, clock=clock,
-                                        _deletion_gate=gate, _capture_ticket=_capture_ticket, _reject_overload=_reject_overload)
+                                        _deletion_gate=gate, _capture_ticket=_capture_ticket, _reject_overload=_reject_overload,
+                                        _confirm_only=_confirm_only)
     except BaseException:
         token = device_id = raw = origin = None
         raise

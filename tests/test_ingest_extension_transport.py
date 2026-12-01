@@ -19,12 +19,14 @@ class IngestExtensionTransportTests(unittest.TestCase):
         device = self.client.post("/api/v1/devices/enroll", headers={"Origin": ORIGIN}, json={"code": code}).json()
         preflight = {"Access-Control-Request-Method": "POST",
                      "Access-Control-Request-Headers": "authorization,content-type,x-device-id"}
-        good = self.client.options("/api/v1/ingest/batch", headers={**preflight, "Origin": ORIGIN})
-        self.assertEqual(good.status_code, 200)
-        self.assertEqual(good.headers["access-control-allow-origin"], ORIGIN)
-        self.assertNotIn("access-control-allow-credentials", good.headers)
-        self.assertEqual(self.client.options("/api/v1/ingest/batch", headers={**preflight, "Origin": OTHER}).status_code, 403)
-        response = self.client.post("/api/v1/ingest/batch", json=[], headers={"Origin": ORIGIN,
-            "Authorization": "Bearer " + device["token"], "X-Device-Id": device["device_id"]})
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.headers["access-control-allow-origin"], ORIGIN)
+        for path in ("/api/v1/ingest/batch", "/api/v1/ingest/confirm"):
+            with self.subTest(path=path):
+                good = self.client.options(path, headers={**preflight, "Origin": ORIGIN})
+                self.assertEqual(good.status_code, 200)
+                self.assertEqual(good.headers["access-control-allow-origin"], ORIGIN)
+                self.assertNotIn("access-control-allow-credentials", good.headers)
+                self.assertEqual(self.client.options(path, headers={**preflight, "Origin": OTHER}).status_code, 403)
+                response = self.client.post(path, json=[], headers={"Origin": ORIGIN,
+                    "Authorization": "Bearer " + device["token"], "X-Device-Id": device["device_id"]})
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.headers["access-control-allow-origin"], ORIGIN)

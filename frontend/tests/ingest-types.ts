@@ -5,6 +5,7 @@ import type { IngestRetryOptions } from "../src/ingestRetry";
 type Operation = paths["/api/v1/ingest/batch"]["post"];
 type Batch = Operation["requestBody"]["content"]["application/json"];
 type Result = Operation["responses"][200]["content"]["application/json"];
+type Confirmation = paths["/api/v1/ingest/confirm"]["post"]["responses"][200]["content"]["application/json"];
 type Visit = components["schemas"]["WebVisit"];
 
 const event: Visit = {
@@ -32,6 +33,9 @@ const media: components["schemas"]["MediaPlay"] = { ...event, kind: "media_play"
 const batch: Batch = [event, media];
 const result: Result = { results: ["accepted", "duplicate", "conflict", "rejected"],
   codes: [null, null, "identity_conflict", "not_permitted"] };
+const confirmation: Confirmation = { confirmed: [true, false] };
+// @ts-expect-error confirmation values are strictly boolean
+const badConfirmation: Confirmation = { confirmed: ["unknown"] };
 const header: Operation["parameters"]["header"] = { "X-Device-Id": event.device_id };
 const retryHint: RetryAfter = { kind: "delay", seconds: 1 };
 const errorKind: IngestError["kind"] = "retryable";
@@ -48,4 +52,4 @@ const badCode: Result = { results: ["rejected"], codes: ["unknown_code"] };
 const badEvent: Batch = [{ ...event, kind: "unknown" }];
 // @ts-expect-error device binding is required
 const badHeader: Operation["parameters"]["header"] = {};
-void [batch, result, header, retryHint, errorKind, retryOptions, uncheckedRetry, unsafeHint, badResult, badCode, badEvent, badHeader];
+void [batch, result, confirmation, badConfirmation, header, retryHint, errorKind, retryOptions, uncheckedRetry, unsafeHint, badResult, badCode, badEvent, badHeader];
