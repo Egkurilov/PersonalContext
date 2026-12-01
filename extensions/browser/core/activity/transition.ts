@@ -24,16 +24,18 @@ function eligible(value: Observation | null): value is Observation {
     && value.unlocked === true && value.idle === false && value.allowed === true && value.private === false;
 }
 
-export function transition(previous: State | null, observation: Observation | null, now: number): Transition {
-  if (!validNumber(now) || (previous !== null && now < previous.observed)) {
+export function transition(previous: State | null, observation: Observation | null, now: number, maxGap: number): Transition {
+  if (!validNumber(now) || !validNumber(maxGap) || maxGap === 0 || (previous !== null && now < previous.observed)) {
     return { state: null, closed: null };
   }
-  if (previous !== null && eligible(observation) && previous.tabId === observation.tabId
+  const gap = previous !== null && now - previous.observed > maxGap;
+  if (!gap && previous !== null && eligible(observation) && previous.tabId === observation.tabId
       && previous.navigationId === observation.navigationId) {
     return { state: { ...previous, observed: now }, closed: null };
   }
-  const closed = previous !== null && now > previous.start
-    ? { tabId: previous.tabId, navigationId: previous.navigationId, start: previous.start, end: now }
+  const end = previous !== null && gap ? previous.observed : now;
+  const closed = previous !== null && end > previous.start
+    ? { tabId: previous.tabId, navigationId: previous.navigationId, start: previous.start, end }
     : null;
   const state = eligible(observation)
     ? { tabId: observation.tabId, navigationId: observation.navigationId, start: now, observed: now }

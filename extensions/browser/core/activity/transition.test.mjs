@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { transition } from "./transition.ts";
+import { transition as rawTransition } from "./transition.ts";
+
+const transition = (state, observation, now) => rawTransition(state, observation, now, 60_000);
 
 const active = (tabId, navigationId = 0) => ({
   tabId, navigationId, focused: true, visible: true, active: true,
@@ -45,4 +47,23 @@ test("malformed identity cannot open an interval and zero-length intervals are o
   }
   const state = transition(null, active(1), 5).state;
   assert.equal(transition(state, null, 5).closed, null);
+});
+
+test("a long observation gap ends at the last confirmed sample", () => {
+  let state = transition(null, active(1), 0).state;
+  state = transition(state, active(1), 10_000).state;
+  const resumed = rawTransition(state, active(1), 80_001, 60_000);
+  assert.deepEqual(resumed.closed, { tabId: 1, navigationId: 0, start: 0, end: 10_000 });
+  assert.deepEqual(resumed.state, { tabId: 1, navigationId: 0, start: 80_001, observed: 80_001 });
+  assert.deepEqual(rawTransition(state, null, 80_001, 60_000).closed, resumed.closed);
+  assert.equal(rawTransition(transition(null, active(1), 0).state, null, 60_001, 60_000).closed, null);
+  assert.deepEqual(rawTransition(state, null, 70_000, 60_000).closed,
+    { tabId: 1, navigationId: 0, start: 0, end: 70_000 });
+});
+
+test("invalid continuity limits fail closed without emitting", () => {
+  const state = transition(null, active(1), 0).state;
+  for (const limit of [undefined, 0, -1, NaN, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.deepEqual(rawTransition(state, active(1), 10, limit), { state: null, closed: null });
+  }
 });
