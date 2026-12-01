@@ -43,6 +43,7 @@ test("consent replaces older grants and always saves in paused state", async () 
     return url === "/api/v1/auth/csrf" ? { ok: true, json: async () => ({ csrf }) } : { ok: true };
   });
   await savePausedSourceConsent(policy, selected, ["metadata", "text"]);
+  assert.equal(calls[1].url, "/api/v1/privacy/policy/registered");
   assert.equal(calls[1].options.headers["X-CSRF-Token"], csrf);
   assert.deepEqual(JSON.parse(calls[1].options.body), { version: 2, paused: true, ttl: 86400,
     allowed: [source], denied: ["blocked-source"], grants: [

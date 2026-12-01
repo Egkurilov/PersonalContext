@@ -9,6 +9,7 @@ from personalcontext.audit.record import record_audit
 from personalcontext.auth.owner_sessions import authorize_mutation
 from personalcontext.privacy.capture_policy import CapturePolicy
 from personalcontext.privacy.policy_validation import MAX_TIME, PolicyDraft, valid_draft
+from personalcontext.privacy.registered_sources import registered_selection
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ def load_policy(connection: sqlite3.Connection) -> CapturePolicy | None:
 
 
 def save_policy(connection: sqlite3.Connection, token: object, csrf: object, expected_version: object,
-                draft: object, now: int) -> PolicyResult:
+                draft: object, now: int, *, registered_only: bool = False) -> PolicyResult:
     if (not valid_draft(draft) or type(expected_version) is not int or not 1 <= expected_version < 2**53 - 1
             or type(now) is not int or not 0 <= now <= MAX_TIME):
         return PolicyResult("invalid")
@@ -58,6 +59,8 @@ def save_policy(connection: sqlite3.Connection, token: object, csrf: object, exp
         return PolicyResult("conflict")
     if now < current.issued_at.timestamp():
         return PolicyResult("invalid")
+    if registered_only and not registered_selection(connection, draft, current):
+        return PolicyResult("forbidden")
     version = current.version + 1
     connection.execute("UPDATE capture_policy SET version=?,issued_at=?,expires_at=?,paused=? WHERE singleton=1",
                        (version, now, now + draft.ttl, int(draft.paused)))

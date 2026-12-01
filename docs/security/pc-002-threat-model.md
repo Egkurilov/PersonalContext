@@ -38,9 +38,10 @@ those tested paths and process streams, not all logs or external components.
 The consent form can prepare scopes for up to 64 registered sources in one
 explicit replacement. It shows the full selection for confirmation, preserves
 existing denies, refreshes the source/device snapshot before submitting, and
-always saves a paused policy. Source capability is unverified. The policy
-endpoint does not atomically validate source registration or revocation at
-policy-write time: a revocation racing the last frontend snapshot can leave a
-grant for a revoked device in the stored paused policy. Runtime device/source
-authorization still denies revoked devices; the interface must not represent
-the saved grant as proof that a source is trusted or collection is enabled.
+always saves a paused policy. The dedicated registered-policy endpoint checks
+all selected source identities, device scopes and revocations in the same
+writer transaction as the policy update; existing denies cannot be removed by
+that endpoint. The general owner policy endpoint retains its existing contract.
+A device can still be revoked after policy commit; runtime authorization denies
+it. Source capability remains unverified, and a saved grant is not proof of a
+trusted adapter or enabled collection.

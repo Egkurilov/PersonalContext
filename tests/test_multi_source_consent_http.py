@@ -15,10 +15,12 @@ class MultiSourceConsentTests(unittest.TestCase):
         first = self.create(self.devices[0]).json()["source_id"]
         second = self.create(self.devices[1], "windows").json()["source_id"]
         denied = self.create(self.devices[0]).json()["source_id"]
-        draft = {"version": 1, "paused": True, "ttl": 86400, "allowed": [first, second], "denied": [denied],
+        prior = {"version": 1, "paused": True, "ttl": 600, "allowed": [], "denied": [denied], "grants": []}
+        self.assertEqual(self.client.patch("/api/v1/privacy/policy", json=prior, headers=self.owner_headers).status_code, 200)
+        draft = {"version": 2, "paused": True, "ttl": 86400, "allowed": [first, second], "denied": [denied],
                  "grants": [{"source": first, "scope": "metadata"}, {"source": first, "scope": "text"},
                             {"source": second, "scope": "metadata"}]}
-        response = self.client.patch("/api/v1/privacy/policy", json=draft, headers=self.owner_headers)
+        response = self.client.patch("/api/v1/privacy/policy/registered", json=draft, headers=self.owner_headers)
         self.assertEqual(response.status_code, 200)
         saved = self.client.get("/api/v1/privacy/policy").json()
         self.assertTrue(saved["effective_paused"])
