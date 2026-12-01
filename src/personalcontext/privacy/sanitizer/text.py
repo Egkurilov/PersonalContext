@@ -16,6 +16,7 @@ _MARKUP = re.compile(r"<\s*/?\s*[a-zA-Z][^>]*>")
 _FORM = re.compile(r"(?i)<\s*/?\s*(?:form|input|script|textarea|select|button|iframe|meta|link)\b")
 _LONG = re.compile(r"[A-Za-z0-9_-]{32,}")
 _SIMPLE_KEY = re.compile(r"[A-Za-z0-9_-]+\Z")
+_SIMPLE_DOTTED = re.compile(r"[a-z.]+\Z")
 
 
 def sanitize_text(value: object, max_bytes: object, *, allow_multiline: bool = True) -> str | None:
@@ -24,6 +25,10 @@ def sanitize_text(value: object, max_bytes: object, *, allow_multiline: bool = T
         return None
     if len(value) > max_bytes:
         return None
+    if type(value) is str and not allow_multiline and "." in value and _SIMPLE_DOTTED.fullmatch(value):
+        # ASCII lowercase and dots are unchanged by normalization and decoding.
+        # JWT-shaped strings and long tokens still require the regular checks.
+        return None if _JWT.search(value) or _LONG.search(value) else value
     if type(value) is str and not allow_multiline and _SIMPLE_KEY.fullmatch(value):
         # This alphabet cannot contain the separators required by the other checks below.
         # Keep the digit, phone and length checks: they can match within this alphabet.
