@@ -16,6 +16,7 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from synthetic_edge_revoke import run_edge
 
 from personalcontext.app import create_app
 from personalcontext.auth.bootstrap_store import issue_bootstrap
@@ -79,11 +80,7 @@ def main() -> None:
                     issued.raise_for_status()
                     test = {"executable": str(EDGE), "extension": str(extension), "profile": str(root / "profile"),
                             "extensionId": extension_id, "code": issued.json()["code"]}
-                    result = subprocess.run(["node", "scripts/synthetic_edge_pairing.mjs"], input=json.dumps(test),
-                                            text=True, capture_output=True, timeout=70, check=False,
-                                            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-                    if result.returncode or result.stdout != "Synthetic Edge pairing and heartbeat passed\n":
-                        raise RuntimeError("Synthetic Edge pairing failed: " + result.stderr[-500:])
+                    run_edge(test, client, login.json()["csrf"])
                 print("Synthetic Edge extension pairing and heartbeat passed")
             finally:
                 server.should_exit = True

@@ -1,7 +1,8 @@
 /** Test only: controls an isolated synthetic headless Edge profile. */
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { connect } from "./synthetic_edge_cdp.mjs";
 
 let raw = "";
 for await (const chunk of process.stdin) raw += chunk;
@@ -11,7 +12,7 @@ const browser = spawn(executable, ["--headless=new", "--disable-gpu", "--disable
   "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", "--remote-allow-origins=*",
   `--user-data-dir=${profile}`, `--load-extension=${extension}`, url], { windowsHide: true, stdio: "ignore" });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let ws;
+let cdp;
 try {
   const deadline = Date.now() + 30000;
   let port;
@@ -27,10 +28,9 @@ try {
     if (!target) await pause(100);
   }
   if (!target?.webSocketDebuggerUrl) throw new Error("Synthetic extension page unavailable");
-  ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", reject, { once: true }); });
+  cdp = await connect(target.webSocketDebuggerUrl);
   await pause(3000);
-  ws.send(JSON.stringify({ id: 2, method: "Page.navigate", params: { url } }));
+  await cdp.command("Page.navigate", { url });
   await pause(1000);
   const expression = `(async () => {
     for (let i=0;i<100 && !document.getElementById('pair');i++) await new Promise(r=>setTimeout(r,100));
@@ -43,23 +43,46 @@ try {
     if (!await wait('Подключено на время сеанса браузера.')) return 'pair_failed';
     document.getElementById('heartbeat').click();
     if (!await wait('Связь подтверждена.')) return 'heartbeat_failed';
-    document.getElementById('disconnect').click();
-    return await wait('Подключение забыто на этом браузере; доступ на сервере не отозван.') ? 'PASS' : 'disconnect_failed';
+    return 'PASS';
   })()`;
-  const response = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Synthetic Edge operation timed out")), 30000);
-    ws.addEventListener("message", (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id !== 1) return;
-      clearTimeout(timer); resolve(message.result?.exceptionDetails?.exception?.description ?? message.result?.result?.value ?? "execution_failed");
-    });
-  });
-  ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-  const result = await response;
+  const evaluate = async (value) => {
+    const reply = await cdp.command("Runtime.evaluate", { expression: value, awaitPromise: true, returnByValue: true });
+    return reply.exceptionDetails ? "evaluation_exception" : reply.result?.value ?? "execution_failed";
+  };
+  const result = await evaluate(expression);
   if (result !== "PASS") throw new Error(`Synthetic Edge pairing failed: ${typeof result} ${JSON.stringify(result)}`);
+  const workerUrl = `chrome-extension://${extensionId}/pairing/background.mjs`;
+  const workers = async () => (await cdp.command("Target.getTargets")).targetInfos.filter((item) => item.type === "service_worker" && item.url === workerUrl);
+  const current = await workers();
+  if (current.length !== 1 || !(await cdp.command("Target.closeTarget", { targetId: current[0].targetId })).success) throw new Error("Synthetic worker stop failed");
+  for (let i = 0; i < 50 && (await workers()).length; i++) await pause(100);
+  if ((await workers()).length) throw new Error("Synthetic worker remained active");
+  const again = `(async () => { const status = document.getElementById('status'); status.textContent = '';
+    document.getElementById('heartbeat').click();
+    for (let i=0;i<200;i++) { if (status.textContent === 'Связь подтверждена.') return 'PASS';
+      if (status.textContent.includes('не подтвержд')) return 'denied'; await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
+  if (await evaluate(again) !== "PASS") throw new Error("Synthetic worker restart heartbeat failed");
+  if ((await workers()).length !== 1) throw new Error("Synthetic worker did not restart");
+  await writeFile(join(profile, "synthetic-ready"), "ready");
+  let revoked = false;
+  for (let i = 0; i < 200 && !revoked; i++) {
+    try { await access(join(profile, "synthetic-revoked")); revoked = true; }
+    catch { await pause(100); }
+  }
+  if (!revoked) throw new Error("Synthetic revocation not received");
+  const denied = `(async () => { const status = document.getElementById('status'); status.textContent = '';
+    document.getElementById('heartbeat').click();
+    for (let i=0;i<200;i++) { if (status.textContent.includes('Связь не подтверждена.')) return 'PASS';
+      if (status.textContent === 'Связь подтверждена.') return 'unexpected_success'; await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
+  if (await evaluate(denied) !== "PASS") throw new Error("Synthetic revoked heartbeat was not denied");
+  const forget = `(async () => { const status = document.getElementById('status'); status.textContent = '';
+    document.getElementById('disconnect').click();
+    for (let i=0;i<200;i++) { if (status.textContent === 'Подключение забыто на этом браузере; доступ на сервере не отозван.') return 'PASS';
+      await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
+  if (await evaluate(forget) !== "PASS") throw new Error("Synthetic local forget failed");
   process.stdout.write("Synthetic Edge pairing and heartbeat passed\n");
 } finally {
-  ws?.close();
+  cdp?.close();
   browser.kill();
   await Promise.race([new Promise((resolve) => browser.once("exit", resolve)), pause(3000)]);
 }
