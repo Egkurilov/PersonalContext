@@ -2,7 +2,9 @@
 
 from collections.abc import Iterable
 
-Range = tuple[int, int]
+from personalcontext.timeline.intervals.time import Time
+
+Range = tuple[Time, Time]
 
 
 def union(ranges: Iterable[Range]) -> list[Range]:
@@ -35,5 +37,8 @@ def subtract(ranges: list[Range], blocked: list[Range]) -> list[Range]:
     return result
 
 
-def duration(ranges: Iterable[Range]) -> int:
-    return sum(end - start for start, end in ranges)
+def duration(ranges: Iterable[Range]) -> Time:
+    total: Time = 0
+    for start, end in ranges:
+        total += end - start
+    return total

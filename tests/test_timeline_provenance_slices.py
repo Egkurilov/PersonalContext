@@ -58,7 +58,7 @@ class ProvenanceSlicesTests(unittest.TestCase):
         for values in [("invalid", "a", "app_active", 0, 10, 10, "measured", 1),
                        (valid.event_id, "a", "app_active", 0, 10, None, "unknown", 1),
                        (valid.event_id, "a", "app_active", 0, 10, 9, "estimated", 1),
-                       (valid.event_id, "a", "app_active", 0, 10, 10, "imported", 1),
+                       (valid.event_id, "a", "app_active", 0, 10, 10, "unsupported", 1),
                        (valid.event_id, "a", "media_play", 0, 10, 10, "estimated", 1),
                        (valid.event_id, "a", "web_visit", 0, 10, 10, "measured", 1),
                        (valid.event_id, "a", "app_active", 0, 10, 10, "measured", 0),
@@ -85,7 +85,7 @@ class ProvenanceSlicesTests(unittest.TestCase):
             for number in range(rng.randrange(1, 30)):
                 start = rng.randrange(0, 40)
                 events.append(item(number, rng.choice(kinds), start, rng.randrange(start + 1, 51), device=rng.choice(("a", "b"))))
-            aggregate = summarize(Interval(e.device, e.kind, e.start_ms, e.end_ms) for e in events)
+            aggregate = summarize(Interval(e.device, e.kind, e.start_ms, e.end_ms, "measured") for e in events)
             slices = build_slices(events)
             for device in aggregate.devices:
                 selected = [s for s in slices if s.device == device.device]

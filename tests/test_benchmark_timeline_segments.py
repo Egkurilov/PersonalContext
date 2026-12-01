@@ -26,3 +26,11 @@ class SegmentBenchmarkTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "scripts/benchmark_timeline_segments.py", "--events", "100001"],
                                 cwd=root, capture_output=True, text=True, timeout=30, check=False)
         self.assertNotEqual(result.returncode, 0)
+
+    def test_exact_decimal_offset_keeps_evidence_counts(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run([sys.executable, "scripts/benchmark_timeline_segments.py", "--events", "12",
+                                 "--fraction-digits", "104"], cwd=root, capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual((report["fraction_digits"], report["slices"], report["references"]), (104, 21, 48))

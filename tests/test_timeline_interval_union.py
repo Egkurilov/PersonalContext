@@ -14,9 +14,9 @@ def present(rows, device, kind):
 
 class IntervalUnionTests(unittest.TestCase):
     def test_browser_precedence_and_media_are_not_double_counted(self):
-        events = [Interval("device-a", "app_active", 0, 600_000),
-                  Interval("device-a", "web_active", 0, 480_000),
-                  Interval("device-a", "media_play", 0, 300_000)]
+        events = [Interval("device-a", "app_active", 0, 600_000, "measured"),
+                  Interval("device-a", "web_active", 0, 480_000, "measured"),
+                  Interval("device-a", "media_play", 0, 300_000, "measured")]
         result = summarize(events)
         self.assertEqual(len(result.devices), 1)
         self.assertEqual((result.devices[0].browser_ms, result.devices[0].app_ms,
@@ -24,9 +24,9 @@ class IntervalUnionTests(unittest.TestCase):
         self.assertEqual((result.wall_ms, result.concurrent), (600_000, False))
 
     def test_idle_lock_and_cross_device_union(self):
-        events = [Interval("a", "app_active", 0, 20), Interval("a", "web_active", 3, 15),
-                  Interval("a", "media_play", 6, 18), Interval("a", "idle", 8, 10),
-                  Interval("a", "lock", 14, 17), Interval("b", "app_active", 15, 25)]
+        events = [Interval("a", "app_active", 0, 20, "measured"), Interval("a", "web_active", 3, 15, "measured"),
+                  Interval("a", "media_play", 6, 18, "measured"), Interval("a", "idle", 8, 10, "measured"),
+                  Interval("a", "lock", 14, 17, "measured"), Interval("b", "app_active", 15, 25, "measured")]
         result = summarize(events)
         a, b = result.devices
         self.assertEqual((a.browser_ms, a.app_ms, a.active_ms, a.media_ms), (9, 6, 15, 7))
@@ -47,11 +47,13 @@ class IntervalUnionTests(unittest.TestCase):
                 Interval(*args)
         self.assertEqual(summarize([]).wall_ms, 0)
         with self.assertRaises(TypeError):
+            Interval("a", "app_active", 0, 1)
+        with self.assertRaises(TypeError):
             summarize([object()])
 
     def test_adjacent_evidence_unions_without_filling_unobserved_gaps(self):
-        rows = [Interval("a", "app_active", 0, 1000), Interval("a", "app_active", 1000, 2000),
-                Interval("a", "app_active", 7000, 8000)]
+        rows = [Interval("a", "app_active", 0, 1000, "measured"), Interval("a", "app_active", 1000, 2000, "measured"),
+                Interval("a", "app_active", 7000, 8000, "measured")]
         result = summarize(rows)
         self.assertEqual((result.devices[0].app_ms, result.wall_ms), (3000, 3000))
 
@@ -62,7 +64,7 @@ class IntervalUnionTests(unittest.TestCase):
             rows = []
             for _ in range(rng.randrange(1, 35)):
                 start = rng.randrange(0, 40)
-                rows.append(Interval(rng.choice(("a", "b", "c")), rng.choice(kinds), start, rng.randrange(start + 1, 51)))
+                rows.append(Interval(rng.choice(("a", "b", "c")), rng.choice(kinds), start, rng.randrange(start + 1, 51), "measured"))
             result = summarize(rows)
             all_active = set()
             counts = {}

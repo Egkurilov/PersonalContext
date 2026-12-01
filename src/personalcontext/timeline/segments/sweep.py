@@ -3,14 +3,16 @@
 from collections.abc import Iterator
 from typing import Literal
 
+from personalcontext.timeline.intervals.time import Time
 from personalcontext.timeline.segments.model import (
+    AggregateQuality,
     EvidenceInterval,
     EvidenceRef,
     Quality,
     Slice,
 )
 
-_RANK: dict[Quality, int] = {"measured": 0, "estimated": 1, "unknown": 2}
+_RANK: dict[Quality, int] = {"measured": 0, "imported": 1, "estimated": 2, "unknown": 3}
 
 
 def _references(values: list[EvidenceInterval]) -> tuple[EvidenceRef, ...]:
@@ -18,12 +20,15 @@ def _references(values: list[EvidenceInterval]) -> tuple[EvidenceRef, ...]:
                  for value in sorted(values, key=lambda value: value.event_id))
 
 
-def _quality(values: list[EvidenceInterval]) -> Quality | None:
+def _quality(values: list[EvidenceInterval]) -> AggregateQuality | None:
+    qualities = {value.quality for value in values}
+    if "imported" in qualities and len(qualities) > 1:
+        return "mixed"
     return min((value.quality for value in values), key=_RANK.__getitem__, default=None)
 
 
 def sweep(device: str, values: list[EvidenceInterval], max_open: int) -> Iterator[Slice]:
-    boundaries: dict[int, tuple[list[EvidenceInterval], list[EvidenceInterval]]] = {}
+    boundaries: dict[Time, tuple[list[EvidenceInterval], list[EvidenceInterval]]] = {}
     for value in values:
         boundaries.setdefault(value.start_ms, ([], []))[0].append(value)
         boundaries.setdefault(value.end_ms, ([], []))[1].append(value)

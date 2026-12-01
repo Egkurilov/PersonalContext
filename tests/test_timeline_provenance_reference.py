@@ -7,17 +7,25 @@ from personalcontext.timeline.segments.build import build_slices
 from personalcontext.timeline.segments.model import EvidenceInterval
 
 
+def expected_quality(values):
+    qualities = {value.quality for value in values}
+    if "imported" in qualities and len(qualities) > 1:
+        return "mixed"
+    rank = {"measured": 0, "imported": 1, "estimated": 2, "unknown": 3}
+    return min(qualities, key=rank.get)
+
+
 class ProvenanceReferenceTests(unittest.TestCase):
     def test_randomized_evidence_and_quality_at_each_tick(self):
         rng = random.Random(261203)
         kinds = ("app_active", "web_active", "media_play", "idle", "lock")
-        rank = {"measured": 0, "estimated": 1, "unknown": 2}
+        qualities = ("measured", "imported", "estimated", "unknown")
         for _ in range(120):
             events = []
             for number in range(rng.randrange(1, 25)):
                 kind, start = rng.choice(kinds), rng.randrange(0, 25)
                 end = rng.randrange(start + 1, 31)
-                quality = "measured" if kind == "media_play" else rng.choice(tuple(rank))
+                quality = "measured" if kind == "media_play" else rng.choice(qualities)
                 events.append(EvidenceInterval(f"00000000-0000-4000-8000-{number:012x}",
                     rng.choice(("a", "b")), kind, start, end, end - start, quality, rng.randrange(1, 4)))
             slices = build_slices(events + [events[0]])
@@ -41,9 +49,8 @@ class ProvenanceReferenceTests(unittest.TestCase):
                     kind = None if blocked or not activity else "web_active" if browsers else "app_active"
                     self.assertEqual(result.activity_kind, kind)
                     if kind is not None:
-                        self.assertEqual(result.activity_quality, min((e.quality for e in activity), key=rank.get))
-                        self.assertEqual(result.attribution_quality,
-                                         min((e.quality for e in (browsers or activity)), key=rank.get))
+                        self.assertEqual(result.activity_quality, expected_quality(activity))
+                        self.assertEqual(result.attribution_quality, expected_quality(browsers or activity))
                     else:
                         self.assertIsNone(result.activity_quality)
                         self.assertIsNone(result.attribution_quality)

@@ -25,3 +25,11 @@ class IntervalBenchmarkTests(unittest.TestCase):
         run = subprocess.run([sys.executable, "scripts/benchmark_timeline_interval.py", "--events", "900001"],
                              cwd=root, capture_output=True, text=True, timeout=30, check=False)
         self.assertNotEqual(run.returncode, 0)
+
+    def test_exact_decimal_offset_preserves_verified_totals(self):
+        root = Path(__file__).resolve().parents[1]
+        run = subprocess.run([sys.executable, "scripts/benchmark_timeline_interval.py", "--events", "12",
+                              "--fraction-digits", "104"], cwd=root, capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        report = json.loads(run.stdout)
+        self.assertEqual((report["fraction_digits"], report["wall_ms"], report["device_active_ms"]), (104, 4000, 12000))
