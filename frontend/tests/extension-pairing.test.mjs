@@ -78,3 +78,17 @@ test("existing credentials cannot be silently replaced by enrollment", async () 
   assert.equal(await api.enroll(code), false);
   assert.equal(calls, 0);
 });
+
+test("local status distinguishes missing, valid and corrupted session data without network", async () => {
+  const { session } = fixture();
+  let calls = 0;
+  const api = createPairing(session, async () => { calls++; throw new Error(); });
+  assert.equal(await api.state(), "unpaired");
+  await session.set({ credential: { device_id: id, token } });
+  assert.equal(await api.state(), "paired");
+  await session.set({ credential: { device_id: id, token: "invalid" } });
+  assert.equal(await api.state(), "unavailable");
+  session.get = async () => { throw new Error("synthetic secret"); };
+  assert.equal(await api.state(), "unavailable");
+  assert.equal(calls, 0);
+});

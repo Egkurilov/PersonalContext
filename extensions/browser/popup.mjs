@@ -1,8 +1,22 @@
 const origin = document.getElementById("origin"), input = document.getElementById("code");
 const status = document.getElementById("status"), controls = [...document.querySelectorAll("button")];
 origin.textContent = `chrome-extension://${chrome.runtime.id}`;
+let generation = 0;
+
+async function showLocalState() {
+  const observed = generation;
+  try {
+    const result = await chrome.runtime.sendMessage({ action: "state" });
+    if (observed !== generation) return;
+    status.textContent = result?.state === "paired" ? "Сопряжение сохранено в текущем сеансе. Связь с сервером не проверена."
+      : result?.state === "unpaired" ? "Сопряжение в текущем сеансе не настроено."
+      : "Не удалось проверить локальное состояние сопряжения.";
+  } catch { if (observed === generation) status.textContent = "Не удалось проверить локальное состояние сопряжения."; }
+}
+void showLocalState();
 
 async function perform(message, success, failure) {
+  generation++;
   controls.forEach((button) => { button.disabled = true; });
   status.textContent = "Выполняется…";
   try {

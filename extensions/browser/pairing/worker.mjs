@@ -43,6 +43,13 @@ export function createPairing(session, fetcher) {
     redirect: "error", signal: AbortSignal.timeout(10_000), headers: { "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
   return {
+    state: async () => {
+      try {
+        await session.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+        const { credential } = await session.get("credential");
+        return credential === undefined ? "unpaired" : validCredential(credential) ? "paired" : "unavailable";
+      } catch { return "unavailable"; }
+    },
     enroll: (code) => run(async () => {
       if (typeof code !== "string" || !secret.test(code) || (await session.get("credential")).credential !== undefined) return false;
       const value = await boundedJson(await post("/api/v1/devices/enroll", { code }));

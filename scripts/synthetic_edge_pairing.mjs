@@ -51,6 +51,12 @@ try {
   };
   const result = await evaluate(expression);
   if (result !== "PASS") throw new Error(`Synthetic Edge pairing failed: ${typeof result} ${JSON.stringify(result)}`);
+  await cdp.command("Page.navigate", { url });
+  await pause(1000);
+  const localState = `(async () => { for (let i=0;i<100;i++) {
+    if (document.getElementById('status')?.textContent === 'Сопряжение сохранено в текущем сеансе. Связь с сервером не проверена.') return 'PASS';
+    await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
+  if (await evaluate(localState) !== "PASS") throw new Error("Synthetic local pairing state unavailable");
   const workerUrl = `chrome-extension://${extensionId}/pairing/background.mjs`;
   const workers = async () => (await cdp.command("Target.getTargets")).targetInfos.filter((item) => item.type === "service_worker" && item.url === workerUrl);
   const current = await workers();

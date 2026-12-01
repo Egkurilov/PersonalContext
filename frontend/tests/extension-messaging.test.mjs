@@ -17,10 +17,14 @@ test("worker accepts only its popup and never returns the bearer", async () => {
     assert.equal(handler(request, { id: "other", url: "chrome-extension://test/popup.html" }, () => {}), false);
     assert.equal(handler(request, { id: "a".repeat(32), url: "https://example.test/" }, () => {}), false);
     assert.equal(calls, 0);
+    const sender = { id: "a".repeat(32), url: "chrome-extension://test/popup.html" };
+    const state = () => new Promise((resolve) => handler({ action: "state" }, sender, resolve));
+    assert.deepEqual(await state(), { state: "unpaired" });
     const result = await new Promise((resolve) => {
-      assert.equal(handler(request, { id: "a".repeat(32), url: "chrome-extension://test/popup.html" }, resolve), true);
+      assert.equal(handler(request, sender, resolve), true);
     });
     assert.deepEqual(result, { ok: true });
+    assert.deepEqual(await state(), { state: "paired" });
     assert.equal(JSON.stringify(result).includes(token), false);
     assert.equal(calls, 1);
   } finally { globalThis.fetch = original; delete globalThis.chrome; }
