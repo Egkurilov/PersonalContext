@@ -15,3 +15,12 @@
 3. Implement a 15-second deadline and abort-aware checks before each mutation, preserving existing HTTP contracts and conservative UI messages.
 4. Run the new and existing privacy transport tests, frontend type/build checks, and inspect the diff for storage or collector changes.
 5. Record that timeout is not proof of server-side cancellation and that real capture remains disabled.
+
+### Device access transport
+
+**Files:** `frontend/src/deviceAccessApi.ts`, `frontend/tests/deviceRequestTimeout.test.mjs`.
+
+1. Reproduce stalled device-list and revoke requests, including delayed CSRF and a sent but unconfirmed revoke.
+2. Bound standalone reads and revoke using the existing helper. A source-consent read keeps its caller's signal and does not contend with the standalone device panel.
+3. Check that late CSRF cannot send revoke, an unsettled revoke blocks duplicates, and a settled operation allows a later retry; verify the UI reports an unknown result after timeout.
+4. Run synthetic device and consent tests, frontend build and a browser timeout check. No real device is revoked.
