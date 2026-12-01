@@ -17,3 +17,5 @@
 5. Review the diff for storage, networking and OS/browser APIs; none are permitted in this component. Record that actual MV3 signals, SPA navigation, suspend/restart, opt-in and device acceptance remain open. Commit exact files only.
 
 6. Require the future adapter to supply a positive maximum observation gap in monotonic milliseconds. If a gap exceeds this bound, close at the last observation and start a fresh interval only for a newly eligible observation. An invalid limit discards state. A clock that stops during system sleep or a missed change within the bound remains undetectable; the adapter must handle lifecycle signals independently.
+
+7. Enforce the contract's maximum 15-second heartbeat and split emitted intervals at 15 minutes. A transition returns an array because a switch immediately after the boundary can close two segments. Test continuous activity, navigation at the boundary, excessive heartbeat and no double-counting. This change only handles monotonic bookkeeping; trusted browser signals, UTC conversion, sleep and durable event delivery remain unimplemented.
