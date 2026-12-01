@@ -22,7 +22,10 @@ def _instant(value: str) -> Fraction:
     elapsed = whole - datetime(1, 1, 1)
     seconds = elapsed.days * 86400 + elapsed.seconds
     fraction = value[19:].split("Z")[0].split("+")[0]
-    return Fraction(seconds) + (Fraction(fraction) if fraction else 0)
+    if not fraction:
+        return Fraction(seconds)
+    scale = 10 ** (len(fraction) - 1)
+    return Fraction(seconds * scale + int(fraction[1:]), scale)
 
 
 class EventTemporal(EventTiming):
