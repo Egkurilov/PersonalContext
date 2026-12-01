@@ -4,11 +4,11 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from personalcontext.devices.scopes import INGEST, authorize_device, valid_device_id
 from personalcontext.privacy.capture_policy import CaptureRequest, allows_capture
 from personalcontext.privacy.policy_store import load_policy
 from personalcontext.privacy.runtime.clock import policy_time_valid
 from personalcontext.privacy.runtime.latch import CaptureLatch
-from personalcontext.sources.registry import owns_source
 
 
 def device_policy_allows(connection: sqlite3.Connection, *, token: object, device_id: object,
@@ -18,7 +18,7 @@ def device_policy_allows(connection: sqlite3.Connection, *, token: object, devic
     ticket = latch.ticket()
     if ticket is None or not connection.in_transaction or not isinstance(request, CaptureRequest):
         return False
-    if not owns_source(connection, token, device_id, request.source, origin):
+    if not valid_device_id(request.source) or not authorize_device(connection, token, device_id, INGEST, origin):
         return False
     row = connection.execute(
         "SELECT kind,paused,revision,created_at,updated_at FROM sources WHERE source_id=? AND device_id=?",
