@@ -29,6 +29,8 @@ An owner policy update must not resume the local latch once application shutdown
 or scheduler stopping begins, even if a running handler has not finished yet.
 Private listener startup must recheck readiness after asynchronous work and
 close its socket if shutdown or scheduler stopping is observed before success.
+Shutdown attempts the remaining cleanup steps even if listener or audit cleanup
+fails; the failure is still reported and capture stays paused.
 Device and owner checks do not substitute for those requirements. The model
 server and database must not expose network listeners. Physical compromise,
 malware with the owner's privileges, backups already exported, and filesystem
