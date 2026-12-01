@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { RetentionClockRecovery } from "./RetentionClockRecovery";
 import { initializeDeletionJournal, readJournalEligibility, readRetentionStatus,
   type JournalEligibility, type RetentionStatus as Status } from "./retentionStatusApi";
 
@@ -69,6 +70,7 @@ export function RetentionStatus({ onJournalAttempt }: { onJournalAttempt: () => 
         <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button></div>}
     </>}
     {message && <p role="status">{message}</p>}
+    {window.location.origin === "http://127.0.0.1:17890" && <RetentionClockRecovery />}
     <button type="button" disabled={busy || refreshing} onClick={() => void refresh()}>Обновить состояние очистки</button>
   </section>;
 }

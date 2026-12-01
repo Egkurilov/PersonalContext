@@ -18,6 +18,7 @@ from personalcontext.contracts.health import HealthResponse, ReadinessResponse
 from personalcontext.demo.seed import DemoResponse, seed_demo
 from personalcontext.ingest.deletion.automatic import run_automatic_expiry
 from personalcontext.ingest.deletion.binding import reconcile_bound
+from personalcontext.ingest.deletion.clock_recovery.lifecycle import stop_scheduler
 from personalcontext.jobs.maintenance import PeriodicMaintenance
 from personalcontext.jobs.scheduler import Scheduler
 from personalcontext.network.listener.fail_closed import failure_callback
@@ -71,7 +72,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
             await asyncio.to_thread(app.state.capture_latch.drain, 10)
             await audit_housekeeping.stop()
             await executor.close()
-            await scheduler.stop()
+            await stop_scheduler(app, scheduler)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.private_tls_dir = database_path.parent / "tls"
@@ -83,7 +84,6 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
     app.state.deletion_provision_lock = asyncio.Lock()
     register_routes(app)
     app.add_middleware(RejectWebSockets)
-
     app.middleware("http")(restrict_requests)
 
     @app.get("/healthz")

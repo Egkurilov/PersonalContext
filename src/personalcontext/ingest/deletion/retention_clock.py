@@ -11,6 +11,10 @@ _MAX = 2**53 - 1
 _TOLERANCE = 5
 
 
+class RetentionClockError(ValueError):
+    """The retained clock state cannot safely authorize expiry."""
+
+
 def _monotonic_seconds() -> int:
     return time.monotonic_ns() // 1_000_000_000
 
@@ -22,31 +26,31 @@ def _read(connection: sqlite3.Connection, key: str) -> int | None:
     value = row[0]
     if (not isinstance(value, str) or not value.isascii() or not value.isdecimal() or len(value) > 16
             or str(int(value)) != value or int(value) > _MAX):
-        raise ValueError("Retention clock unavailable")
+        raise RetentionClockError("Retention clock unavailable")
     return int(value)
 
 
 def observe_retention_time(connection: sqlite3.Connection, now: int) -> int:
     """Commit the observation before markers are written or rows removed."""
     if connection.in_transaction or type(now) is not int or not 0 <= now <= _MAX:
-        raise ValueError("Retention clock unavailable")
+        raise RetentionClockError("Retention clock unavailable")
     try:
         monotonic = _monotonic_seconds()
         if type(monotonic) is not int or not 0 <= monotonic <= _MAX:
-            raise ValueError("Retention clock unavailable")
+            raise RetentionClockError("Retention clock unavailable")
         connection.execute("BEGIN IMMEDIATE")
         previous = _read(connection, _KEY)
         wall_anchor, mono_anchor = _read(connection, _WALL_ANCHOR), _read(connection, _MONO_ANCHOR)
         mono_last = _read(connection, _MONO_LAST)
         if (previous is not None and now < previous) or ((wall_anchor is None) != (mono_anchor is None)):
-            raise ValueError("Retention clock unavailable")
+            raise RetentionClockError("Retention clock unavailable")
         if (wall_anchor is None) != (mono_last is None):
-            raise ValueError("Retention clock unavailable")
+            raise RetentionClockError("Retention clock unavailable")
         if wall_anchor is not None and (previous is None or wall_anchor > previous):
-            raise ValueError("Retention clock unavailable")
+            raise RetentionClockError("Retention clock unavailable")
         if wall_anchor is None:
             if previous is not None and now - previous > _TOLERANCE:
-                raise ValueError("Retention clock unavailable")
+                raise RetentionClockError("Retention clock unavailable")
             wall_anchor, mono_anchor = now, monotonic
             connection.executemany("INSERT INTO app_metadata(key,value) VALUES (?,?)",
                                    [(_WALL_ANCHOR, str(wall_anchor)), (_MONO_ANCHOR, str(mono_anchor))])
@@ -55,7 +59,7 @@ def observe_retention_time(connection: sqlite3.Connection, now: int) -> int:
         assert mono_last is not None
         if (mono_last < mono_anchor or monotonic < mono_last
                 or now - wall_anchor > monotonic - mono_anchor + _TOLERANCE):
-            raise ValueError("Retention clock unavailable")
+            raise RetentionClockError("Retention clock unavailable")
         connection.execute("INSERT INTO app_metadata(key,value) VALUES (?,?) "
                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (_KEY, str(now)))
         connection.execute("INSERT INTO app_metadata(key,value) VALUES (?,?) "
