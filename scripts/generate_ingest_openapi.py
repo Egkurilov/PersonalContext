@@ -30,7 +30,8 @@ def build_document():
     )
     route["security"] = [{"deviceBearer": []}]
     route["parameters"] = [{"name": "X-Device-Id", "in": "header", "required": True,
-                            "schema": {"type": "string", "format": "uuid"}}]
+                            "schema": {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36,
+                                       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}}]
     route["requestBody"] = {"required": True, "content": {"application/json": {
         "schema": {"$ref": "#/components/schemas/ImplementedBatch"}}}}
     error = {"description": "Request rejected or ingest unavailable; no input is echoed.", "content": {

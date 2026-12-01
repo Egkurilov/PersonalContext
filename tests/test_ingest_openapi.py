@@ -4,12 +4,13 @@ import json
 import unittest
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import TypeAdapter
 
 from personalcontext.app import create_app
 from personalcontext.contracts.ingest_batch import ImplementedBatch
 from personalcontext.contracts.ingest_result import IngestBatchResult
+from personalcontext.devices.scopes import valid_device_id
 from scripts.generate_ingest_openapi import build_document
 
 
@@ -54,3 +55,20 @@ class IngestOpenApiTests(unittest.TestCase):
                     walk(item)
 
         walk(document)
+
+    def test_device_header_schema_matches_runtime_uuid_policy(self):
+        route = build_document()["paths"]["/api/v1/ingest/batch"]["post"]
+        header = next(item for item in route["parameters"] if item["name"] == "X-Device-Id")
+        validator = Draft202012Validator(header["schema"], format_checker=FormatChecker())
+        examples = [
+            "00000000-0000-4000-8000-00000000000a",
+            "00000000-0000-1000-8000-00000000000a",
+            "00000000-0000-4000-7000-00000000000a",
+            "00000000-0000-4000-8000-00000000000A",
+            "00000000-0000-4000-8000-00000000000a\n",
+            "0000000000004000800000000000000a",
+            "not-a-uuid",
+        ]
+        for value in examples:
+            with self.subTest(value=value):
+                self.assertEqual(validator.is_valid(value), valid_device_id(value))
