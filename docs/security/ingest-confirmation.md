@@ -28,3 +28,8 @@ Separately, a disposable Edge extension uses the real queue and IndexedDB with
 a test-only worker and simulated server. It verifies an unknown claim survives
 a forced worker stop and a complete browser restart before confirmation. It
 does not test the production worker, real server, or natural suspension.
+Another isolated Edge test connects a test-only worker to the real loopback
+server with an extension-origin-bound synthetic device and injected classifier.
+After the committed response is discarded and the browser restarts, the queue
+confirms one event and retains one unknown event; SQLite has exactly one event
+and job. This does not register a collector or exercise the production worker.

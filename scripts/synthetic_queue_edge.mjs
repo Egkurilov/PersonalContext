@@ -6,7 +6,7 @@ import { connect } from "./synthetic_edge_cdp.mjs";
 
 let raw = "";
 for await (const chunk of process.stdin) raw += chunk;
-const { executable, extension, extensionId, profile } = JSON.parse(raw);
+const { executable, extension, extensionId, profile, fixture } = JSON.parse(raw);
 const url = `chrome-extension://${extensionId}/synthetic.html`;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,9 +49,9 @@ async function stopFailed(browser) {
 }
 
 async function evaluate(cdp, action) {
-  const expression = `chrome.runtime.sendMessage({action:${JSON.stringify(action)}})`;
+  const expression = `chrome.runtime.sendMessage(${JSON.stringify({ action, fixture: action === "setup" ? fixture : undefined })})`;
   const reply = await cdp.command("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-  if (reply.exceptionDetails || reply.result?.value !== "PASS") throw new Error(`Synthetic queue ${action} failed`);
+  if (reply.exceptionDetails || reply.result?.value !== "PASS") throw new Error(`Synthetic queue ${action} failed: ${String(reply.result?.value).slice(0, 100)}`);
 }
 
 async function closeBrowser(session) {
