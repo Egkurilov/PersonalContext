@@ -6,6 +6,7 @@ import { deliverQueue } from "../extensions/browser/core/queue/delivery.ts";
 import { pendingBatch } from "../extensions/browser/core/queue/pending.ts";
 import { confirmPending } from "../extensions/browser/core/queue/confirm.ts";
 import { guardedAbortSmoke } from "./synthetic_guarded_queue.ts";
+import { sanitizeWeb } from "../frontend/src/browserSanitizer/web.ts";
 
 const device = "22222222-2222-4222-8222-222222222222", token = "s".repeat(43);
 const event = { event_id: "11111111-1111-4111-8111-111111111111", device_id: device, payload: {} };
@@ -18,6 +19,9 @@ async function exercise(action: string): Promise<string> {
     let { epoch, committed, requests = [] } = await chrome.storage.local.get(["epoch", "committed", "requests"]);
     if (action === "setup") {
       await guardedAbortSmoke();
+      const clean = sanitizeWeb({ url: "https://example.org/article?synthetic=discard", title: "Synthetic &amp; article" },
+        { allowedDomains: ["example.org"], deniedDomains: [], private: false, sensitivity: "ordinary" });
+      if (clean?.url !== "https://example.org/article" || clean.title !== "Synthetic & article") throw new Error();
       epoch = await authorizeQueue(db, clock(), limits, 0);
       await enqueue(db, { id: event.event_id, payload: JSON.stringify(event) }, clock(), limits, epoch);
       await chrome.storage.local.set({ epoch, committed: false, requests: [] });
