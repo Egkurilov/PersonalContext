@@ -18,8 +18,9 @@ function validOptions(now: number, options: QueueOptions): boolean {
 }
 
 export async function transaction<T>(db: IDBDatabase, now: number, options: QueueOptions,
-  operation: (store: IDBObjectStore, meta: Meta) => Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!validOptions(now, options) || (signal !== undefined && (!(signal instanceof AbortSignal) || signal.aborted))) throw new Error("Queue unavailable");
+  operation: (store: IDBObjectStore, meta: Meta) => Promise<T>, signal?: AbortSignal, guard?: () => boolean): Promise<T> {
+  if (!validOptions(now, options) || (signal !== undefined && (!(signal instanceof AbortSignal) || signal.aborted))
+    || (guard !== undefined && typeof guard !== "function")) throw new Error("Queue unavailable");
   const tx = db.transaction(["items", "meta"], "readwrite");
   const done = transactionDone(tx);
   void done.catch(() => {});
@@ -45,6 +46,7 @@ export async function transaction<T>(db: IDBDatabase, now: number, options: Queu
       || !(meta.epoch === null || (typeof meta.epoch === "string"
         && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(meta.epoch)))) throw new Error();
     const result = await operation(tx.objectStore("items"), meta);
+    if (signal?.aborted || (guard !== undefined && guard() !== true)) throw new Error();
     if (!Number.isSafeInteger(meta.expired) || !Number.isSafeInteger(meta.overflow) || !Number.isSafeInteger(meta.rejected)) throw new Error();
     meta.last = now;
     metaStore.put(meta, "state");
@@ -60,7 +62,7 @@ export async function transaction<T>(db: IDBDatabase, now: number, options: Queu
 }
 
 export async function enqueue(db: IDBDatabase, input: { id: string; payload: string }, now: number,
-  options: QueueOptions, epoch: string, signal?: AbortSignal): Promise<{ status: "added" | "duplicate" | "conflict"; overflow: number }> {
+  options: QueueOptions, epoch: string, signal?: AbortSignal, guard?: () => boolean): Promise<{ status: "added" | "duplicate" | "conflict"; overflow: number }> {
   return transaction(db, now, options, async (store, meta) => {
     requireEpoch(meta, epoch);
     const item: QueueItem = { id: input?.id, payload: input?.payload, created: now, generation: crypto.randomUUID() };
@@ -79,7 +81,7 @@ export async function enqueue(db: IDBDatabase, input: { id: string; payload: str
     meta.overflow += extra.overflow;
     store.add(item);
     return { status: "added", overflow: before.overflow + extra.overflow };
-  }, signal);
+  }, signal, guard);
 }
 
 export function requireEpoch(meta: Meta, epoch: string): void {

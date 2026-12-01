@@ -30,6 +30,12 @@ metadata changes. Once commit completes, a later event does not remove the item;
 separate revocation and deletion controls are still required. The caller must
 bind owner cancellation to policy withdrawal and expiry and must sanitize input
 before calling; the wrapper does not establish either property by itself.
+It also requires the authenticated policy expiry in Unix milliseconds and a
+caller-supplied wall clock. It rejects expiry or observed rollback before and
+after authorization, and repeats the check inside the transaction before its
+final write. A timer requests cancellation at expiry or after five seconds.
+An unobserved clock jump, a stalled event loop, or expiry after the final check
+can still race a commit; no trusted clock or instantaneous revocation is implied.
 
 A stalled browser call can outlive cancellation, so the reader refuses another
 call on that instance until the underlying call settles. This is not a global

@@ -19,18 +19,24 @@ export async function guardedAbortSmoke(): Promise<void> {
   const allowed = async () => true, fence = await startLifecycleFence(browser, controller.signal, allowed);
   if (!fence) throw new Error("Synthetic fence unavailable");
   const db = await openQueue(indexedDB, "synthetic-guarded-mv3"), epoch = await authorizeQueue(db, 100, limits, 0);
-  const revision = fence.snapshot(), original = IDBObjectStore.prototype.add;
+  let revision = fence.snapshot(), now = 100, phase = "lifecycle";
+  const original = IDBObjectStore.prototype.add;
   if (!revision) throw new Error("Synthetic revision unavailable");
   try {
     IDBObjectStore.prototype.add = function (...args) {
       const request = original.apply(this, args);
-      if (this.name === "items") changed.fire();
+      if (this.name === "items") { if (phase === "lifecycle") changed.fire(); else now = 600_100; }
       return request;
     };
     let failed = false;
     try { await enqueueObserved(db, { id: "synthetic", payload: "synthetic only" },
-      { signal: controller.signal, allowed, fence, revision, limits, epoch, now: 100 }); } catch { failed = true; }
+      { signal: controller.signal, allowed, fence, revision, limits, epoch, clock: () => now, expiresAtMs: 600_100 }); } catch { failed = true; }
     if (!failed || !revision.signal.aborted || (await snapshot(db, 100, limits, epoch)).items.length) throw new Error("Synthetic rollback failed");
+    revision = fence.snapshot(); phase = "expiry"; failed = false;
+    if (!revision) throw new Error("Synthetic revision unavailable");
+    try { await enqueueObserved(db, { id: "synthetic", payload: "synthetic only" },
+      { signal: controller.signal, allowed, fence, revision, limits, epoch, clock: () => now, expiresAtMs: 600_100 }); } catch { failed = true; }
+    if (!failed || (await snapshot(db, 100, limits, epoch)).items.length) throw new Error("Synthetic expiry rollback failed");
   } finally {
     IDBObjectStore.prototype.add = original;
     fence.dispose();

@@ -34,7 +34,8 @@ test("lifecycle event during add aborts the complete guarded queue transaction",
     if (this.name === "items") f.changed.fire();
     return request;
   });
-  const options = { signal: f.controller.signal, allowed: f.allowed, revision: f.revision, fence: f.fence, limits, epoch: f.epoch, now: 100 };
+  const options = { signal: f.controller.signal, allowed: f.allowed, revision: f.revision, fence: f.fence, limits, epoch: f.epoch,
+    clock: () => 100, expiresAtMs: 600_100 };
   await assert.rejects(enqueueObserved(f.db, { id: "synthetic", payload: "b".repeat(2500) }, options));
   const result = await snapshot(f.db, 100, limits, f.epoch);
   assert.deepEqual(result.items.map((item) => item.id), ["old"]);
@@ -45,7 +46,8 @@ test("lifecycle event during add aborts the complete guarded queue transaction",
 
 test("lifecycle change after a committed enqueue does not imply retroactive deletion", async () => {
   const f = await setup();
-  const options = { signal: f.controller.signal, allowed: f.allowed, revision: f.revision, fence: f.fence, limits, epoch: f.epoch, now: 100 };
+  const options = { signal: f.controller.signal, allowed: f.allowed, revision: f.revision, fence: f.fence, limits, epoch: f.epoch,
+    clock: () => 100, expiresAtMs: 600_100 };
   assert.equal((await enqueueObserved(f.db, { id: "synthetic", payload: "synthetic only" }, options)).status, "added");
   f.changed.fire();
   assert.equal(f.fence.valid(f.revision), false);
@@ -58,7 +60,8 @@ test("lifecycle change during a delayed permission check prevents the queue tran
   let release, entered;
   const started = new Promise((resolve) => { entered = resolve; });
   const allowed = async () => { entered(); return await new Promise((resolve) => { release = resolve; }); };
-  const options = { signal: f.controller.signal, allowed, revision: f.revision, fence: f.fence, limits, epoch: f.epoch, now: 100 };
+  const options = { signal: f.controller.signal, allowed, revision: f.revision, fence: f.fence, limits, epoch: f.epoch,
+    clock: () => 100, expiresAtMs: 600_100 };
   const pending = enqueueObserved(f.db, { id: "synthetic", payload: "synthetic only" }, options);
   await started;
   f.changed.fire();

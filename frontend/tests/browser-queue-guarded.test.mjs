@@ -31,7 +31,8 @@ test("lifecycle change aborts an in-flight IndexedDB transaction and rolls back 
 
 test("guarded enqueue requires live revision, authorization and cancellation", async () => {
   const f = await setup(), signal = new AbortController().signal;
-  const options = { signal, allowed: async () => true, revision: f.revision, fence: f.fence, limits, epoch: f.epoch, now: 100 };
+  const options = { signal, allowed: async () => true, revision: f.revision, fence: f.fence, limits, epoch: f.epoch,
+    clock: () => 100, expiresAtMs: 600_100 };
   await assert.rejects(enqueueObserved(f.db, item, { ...options, allowed: async () => false }));
   assert.equal((await snapshot(f.db, 100, limits, f.epoch)).items.length, 0);
   assert.equal((await enqueueObserved(f.db, item, options)).status, "added");
