@@ -1,4 +1,19 @@
 export type RetentionStatus = "unconfigured" | "deferred" | "scheduled";
+export type JournalEligibility = "ready" | "not_fresh" | "nonempty" | "occupied";
+
+export async function readJournalEligibility(): Promise<JournalEligibility> {
+  const response = await fetch("/api/v1/privacy/deletion-journal/eligibility", {
+    cache: "no-store", credentials: "same-origin", redirect: "error",
+  });
+  if (!response.ok) throw new Error("unavailable");
+  const value: unknown = await response.json();
+  if (!value || typeof value !== "object" || Array.isArray(value)
+      || Object.keys(value).join(",") !== "state" || !("state" in value)) throw new Error("unavailable");
+  if (value.state === "ready" || value.state === "not_fresh" || value.state === "nonempty" || value.state === "occupied") {
+    return value.state;
+  }
+  throw new Error("unavailable");
+}
 
 export async function initializeDeletionJournal(): Promise<void> {
   const csrfResponse = await fetch("/api/v1/auth/csrf", {

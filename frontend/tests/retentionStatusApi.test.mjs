@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
-import { initializeDeletionJournal, readRetentionStatus } from "../src/retentionStatusApi.ts";
+import { initializeDeletionJournal, readJournalEligibility, readRetentionStatus } from "../src/retentionStatusApi.ts";
 
 afterEach(() => mock.restoreAll());
 
@@ -24,6 +24,21 @@ test("rejects malformed, unexpected or unavailable states", async () => {
   }
   mock.method(globalThis, "fetch", async () => ({ ok: false, status: 503 }));
   await assert.rejects(readRetentionStatus());
+});
+
+test("journal eligibility accepts only bounded owner snapshots", async () => {
+  for (const state of ["ready", "not_fresh", "nonempty", "occupied"]) {
+    const fetch = mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({ state }) }));
+    assert.equal(await readJournalEligibility(), state);
+    assert.equal(fetch.mock.calls[0].arguments[0], "/api/v1/privacy/deletion-journal/eligibility");
+    assert.equal(fetch.mock.calls[0].arguments[1].cache, "no-store");
+    fetch.mock.restore();
+  }
+  for (const value of [null, {}, { state: "unknown" }, { state: "ready", extra: true }]) {
+    const fetch = mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => value }));
+    await assert.rejects(readJournalEligibility());
+    fetch.mock.restore();
+  }
 });
 
 test("journal setup uses a fresh CSRF token and accepts only committed 204", async () => {

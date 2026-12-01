@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { initializeDeletionJournal, readRetentionStatus, type RetentionStatus as Status } from "./retentionStatusApi";
+import { initializeDeletionJournal, readJournalEligibility, readRetentionStatus,
+  type JournalEligibility, type RetentionStatus as Status } from "./retentionStatusApi";
 
 export function RetentionStatus({ onJournalAttempt }: { onJournalAttempt: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
+  const [eligibility, setEligibility] = useState<JournalEligibility | null | undefined>(undefined);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -10,9 +12,15 @@ export function RetentionStatus({ onJournalAttempt }: { onJournalAttempt: () => 
 
   async function refresh() {
     const current = ++generation.current;
+    setEligibility(undefined);
+    setConfirm(false);
     try {
       const value = await readRetentionStatus();
-      if (current === generation.current) setStatus(value);
+      let eligible: JournalEligibility | null = null;
+      if (value === "unconfigured") {
+        try { eligible = await readJournalEligibility(); } catch { /* do not offer setup without a valid check */ }
+      }
+      if (current === generation.current) { setStatus(value); setEligibility(eligible); }
     } catch {
       if (current === generation.current) setStatus(null);
     }
@@ -43,8 +51,14 @@ export function RetentionStatus({ onJournalAttempt }: { onJournalAttempt: () => 
         Оно может быть зависшим.</p>
       : <p>По последней проверке заданий в состоянии выполнения, задерживающих очистку, нет.</p>}
     <p>Это снимок состояния. Он не подтверждает завершение очистки или срок удаления данных.</p>
-    {status === "unconfigured" && <>
+    {status === "unconfigured" && eligibility === undefined && <p>Проверка возможности настройки журнала…</p>}
+    {status === "unconfigured" && eligibility === null && <p>Не удалось проверить возможность настройки журнала.</p>}
+    {status === "unconfigured" && eligibility === "not_fresh" && <p>Настройка доступна только в первом запуске нового профиля.</p>}
+    {status === "unconfigured" && eligibility === "nonempty" && <p>Профиль не проходит проверку пустого хранилища.</p>}
+    {status === "unconfigured" && eligibility === "occupied" && <p>Каталог журнала уже существует; требуется проверка и восстановление.</p>}
+    {status === "unconfigured" && eligibility === "ready" && <>
       <p>Журнал можно создать только для нового пустого профиля в том же запуске приложения. Сбор останется на паузе.</p>
+      <p>Это предварительная проверка; приложение повторит её при создании.</p>
       <button type="button" disabled={busy} onClick={() => setConfirm(true)}>Подготовить журнал удаления</button>
       {confirm && <div><p>Создать и привязать защищённый журнал для этого профиля?</p>
         <button type="button" disabled={busy} onClick={() => void initialize()}>Создать журнал</button>{" "}
