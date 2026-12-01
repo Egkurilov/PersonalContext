@@ -72,7 +72,7 @@ async def submit_visit_batch(writer: Writer, latch: CaptureLatch, token: object,
 
     def execute(connection: sqlite3.Connection) -> list[VisitResult]:
         results: list[VisitResult] = []
-        slots = _deletion_gate.available_slots(connection) if _deletion_gate is not None else None
+        slots = _deletion_gate.available_slots(connection, required=len(events)) if _deletion_gate is not None else None
         for event in events:
             if event is None:
                 results.append("rejected")

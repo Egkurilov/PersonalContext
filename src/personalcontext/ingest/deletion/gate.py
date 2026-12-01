@@ -76,13 +76,13 @@ class DeletionGate:
             raise RuntimeError("Deletion journal unavailable")
         return bool(self._events or self._sources)
 
-    def available_slots(self, connection: sqlite3.Connection) -> int:
+    def available_slots(self, connection: sqlite3.Connection, *, required: int = 0) -> int:
         self.require_binding(connection)
         if self._checkpoint is None:
             self.latch.pause()
             raise RuntimeError("Deletion journal unavailable")
         try:
-            return available_slots(connection, self._checkpoint)
+            return available_slots(connection, self._checkpoint, required=required)
         except (sqlite3.Error, ValueError):
             self.latch.pause()
             raise RuntimeError("Deletion capacity unavailable") from None
