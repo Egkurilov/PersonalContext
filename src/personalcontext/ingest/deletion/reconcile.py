@@ -6,11 +6,13 @@ from pathlib import Path
 
 from personalcontext.audit.record import record_audit
 from personalcontext.ingest.deletion.content_reconcile import content_removals
+from personalcontext.ingest.deletion.empty_ledger import validate_empty_ledger
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import _identity_macs, _validate_identity
 from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
+from personalcontext.jobs.ledger_token import LedgerConnection
 
 
 def _unsupported_work(connection: sqlite3.Connection) -> bool:
@@ -51,23 +53,26 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
             raise ValueError("Deletion reconciliation unavailable")
         if _unsupported_work(connection):
             raise ValueError("Deletion reconciliation unavailable")
-        rows = connection.execute(
-            "SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
-            "FROM events e LEFT JOIN jobs j ON j.idempotency_key=e.job_key"
-        )
         remove: list[tuple[str, str]] = []
-        for event_id, source_id, source_key, job_key, kind, status in rows:
-            if (not isinstance(event_id, str) or job_key != "event:" + event_id
-                    or kind != "event.normalize.v1" or status not in ("pending", "running", "done", "failed")):
-                raise ValueError("Deletion reconciliation unavailable")
-            if not markers and all(type(value) is str for value in (event_id, source_id, source_key)):
-                _validate_identity(key, event_id, source_id, source_key)
-                continue
-            event_mac, source_mac = _identity_macs(key, event_id, source_id, source_key)
-            if event_mac in event_macs or source_mac in source_macs:
-                if status == "running":
+        if not markers and type(connection) is LedgerConnection and connection.text_factory is str and connection.row_factory is None:
+            validate_empty_ledger(connection, key)
+        else:
+            rows = connection.execute(
+                "SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
+                "FROM events e LEFT JOIN jobs j ON j.idempotency_key=e.job_key"
+            )
+            for event_id, source_id, source_key, job_key, kind, status in rows:
+                if (not isinstance(event_id, str) or job_key != "event:" + event_id
+                        or kind != "event.normalize.v1" or status not in ("pending", "running", "done", "failed")):
                     raise ValueError("Deletion reconciliation unavailable")
-                remove.append((event_id, job_key))
+                if not markers and all(type(value) is str for value in (event_id, source_id, source_key)):
+                    _validate_identity(key, event_id, source_id, source_key)
+                    continue
+                event_mac, source_mac = _identity_macs(key, event_id, source_id, source_key)
+                if event_mac in event_macs or source_mac in source_macs:
+                    if status == "running":
+                        raise ValueError("Deletion reconciliation unavailable")
+                    remove.append((event_id, job_key))
         content = content_removals(connection, key, event_macs, source_macs) if revision == [("0021",)] else []
         if (remove or content) and connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
             raise ValueError("Deletion reconciliation unavailable")
