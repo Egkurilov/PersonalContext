@@ -20,6 +20,7 @@ from personalcontext.windows.lifecycle import request_shutdown
 from personalcontext.windows.pairing_window import PairingWindow
 from personalcontext.windows.pause_capture import PauseCapture
 from personalcontext.windows.setup_owner import OwnerSetupWindow
+from personalcontext.windows.startup_resources import close_startup_resources
 from personalcontext.windows.tray_status import show_status
 
 
@@ -52,11 +53,13 @@ def main() -> int:
         webbrowser.open("http://127.0.0.1:17890/")
         return 0
     name = lock.name
-    stop_event = win32event.CreateEvent(None, True, False, name + "-stop")
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    stop_event = None
+    listener = None
     server: uvicorn.Server | None = None
     thread: threading.Thread | None = None
     try:
+        stop_event = win32event.CreateEvent(None, True, False, name + "-stop")
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 17890))
         listener.listen(128)
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
@@ -108,9 +111,7 @@ def main() -> int:
         if server is not None and thread is not None and thread.ident is not None:
             server.should_exit = True
             thread.join()
-        listener.close()
-        win32api.CloseHandle(stop_event)
-        lock.close()
+        close_startup_resources(listener, stop_event, lock)
 
 
 if __name__ == "__main__":
