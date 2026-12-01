@@ -92,7 +92,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
 
     @app.get("/readyz", response_model=None)
     async def ready() -> ReadinessResponse | JSONResponse:
-        if (not getattr(app.state, "ready", False) or app.state.scheduler.task.done()
+        if (not getattr(app.state, "ready", False) or app.state.scheduler.stopping.is_set() or app.state.scheduler.task.done()
                 or app.state.audit_housekeeping.task.done()):
             return JSONResponse(ReadinessResponse(status="unavailable").model_dump(), status_code=503)
         return ReadinessResponse(status="ready")
