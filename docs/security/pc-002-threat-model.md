@@ -34,3 +34,13 @@ The frozen loopback diagnostic smoke sends synthetic canaries in a query and a
 malformed login body, and checks captured stdout/stderr. An invalid HTTP request
 must produce a warning as a positive control for the capture. This covers only
 those tested paths and process streams, not all logs or external components.
+
+The consent form can prepare scopes for up to 64 registered sources in one
+explicit replacement. It shows the full selection for confirmation, preserves
+existing denies, refreshes the source/device snapshot before submitting, and
+always saves a paused policy. Source capability is unverified. The policy
+endpoint does not atomically validate source registration or revocation at
+policy-write time: a revocation racing the last frontend snapshot can leave a
+grant for a revoked device in the stored paused policy. Runtime device/source
+authorization still denies revoked devices; the interface must not represent
+the saved grant as proof that a source is trusted or collection is enabled.
