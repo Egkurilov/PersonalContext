@@ -1,0 +1,17 @@
+# PC-007 Browser Intervals Implementation Plan
+
+**Goal:** Build a pure interval transition for the future browser adapter without enabling capture.
+
+**Architecture:** A caller provides a validated point-in-time observation and monotonic timestamp. The transition keeps one eligible tab in memory and emits a completed interval on a switch or loss of eligibility. Invalid time drops state without emitting; observed private, unfocused, idle, invisible or unapproved tabs never open an interval. This is not a trusted browser adapter, persistence, retry or a production collector.
+
+**Tech stack:** TypeScript, Node's built-in test runner, existing frontend TypeScript compiler.
+
+### Interval transition
+
+**Files:** `extensions/browser/core/activity/transition.ts`, `extensions/browser/core/activity/transition.test.mjs`.
+
+1. Add synthetic tests for focused tab A, background tab B, changing the active tab, private/idle/focus loss, repeated snapshots, and backward/invalid time. Assert no output for private observations or corrupt time.
+2. Run `node --test extensions/browser/core/activity/transition.test.mjs`; it must fail before the module exists.
+3. Implement a side-effect-free transition returning the next in-memory state and at most one closed interval. An observation is eligible only when its `tabId` and navigation identifier are non-negative safe integers; `focused`, `visible`, `active`, `unlocked`, `allowed` are all exactly `true`; and `idle` and `private` are exactly `false`. Accept only non-negative safe integer monotonic milliseconds. On time reversal discard state and output; otherwise close an old interval before opening a different eligible tab.
+4. Run the node test and `frontend/node_modules/.bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/transition.ts`; both must pass.
+5. Review the diff for storage, networking and OS/browser APIs; none are permitted in this component. Record that actual MV3 signals, SPA navigation, suspend/restart, opt-in and device acceptance remain open. Commit exact files only.
