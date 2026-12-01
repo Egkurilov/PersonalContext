@@ -40,7 +40,7 @@ test("internal deadline settles a stalled transport with unknown delivery", asyn
   mock.method(globalThis, "fetch", () => new Promise(() => {}));
   const result = sendIngestBatch(device, token, events);
   deadline.abort();
-  await assert.rejects(result, (error) => error.kind === "retryable" && error.delivery === "unknown");
+  await assert.rejects(result, (error) => error.kind === "action_required" && error.delivery === "unknown");
 });
 
 test("caller cancellation settles and requests stream cancellation even when reads stall", async () => {

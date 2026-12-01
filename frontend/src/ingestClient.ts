@@ -55,7 +55,7 @@ function validateResult(value: unknown, count: number): IngestResult {
 
 export async function sendIngestBatch(device: string, token: string, events: IngestBatch,
                                       signal?: AbortSignal): Promise<IngestResult> {
-  let sent = false, received = false;
+  let sent = false, received = false, unsettled = false;
   let timeout: AbortSignal | undefined;
   let responseError: IngestError | undefined;
   try {
@@ -75,8 +75,12 @@ export async function sendIngestBatch(device: string, token: string, events: Ing
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Device-Id": device },
       body, signal: active,
     });
+    let transportFailed = false;
+    void pending.then(() => undefined, () => { transportFailed = true; });
     const fetched = await untilStopped(pending, active);
     if (!fetched.finished || active.aborted) {
+      await Promise.resolve();
+      unsettled = !transportFailed;
       void pending.then((late) => { try { void late.body?.cancel().catch(() => undefined); } catch { /* discard */ } }, () => {});
       throw new Error();
     }
@@ -88,12 +92,13 @@ export async function sendIngestBatch(device: string, token: string, events: Ing
       throw responseError;
     }
     const read = await untilStopped(readResponse(response, active), active);
-    if (!read.finished || active.aborted) throw new Error();
+    if (!read.finished || active.aborted) { unsettled = true; throw new Error(); }
     return validateResult(read.value, count);
   } catch (error) {
     if (error === responseError && responseError !== undefined) throw responseError;
     if (signal?.aborted) throw new IngestError("cancelled", sent ? "unknown" : "not_sent");
     if (!sent) throw new IngestError("invalid", "not_sent");
+    if (timeout?.aborted && (unsettled || received)) throw new IngestError("action_required", "unknown");
     if (!received || timeout?.aborted) throw new IngestError("retryable", "unknown");
     throw new IngestError("protocol", "unknown", 200);
   }
