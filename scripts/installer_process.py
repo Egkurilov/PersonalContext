@@ -26,12 +26,12 @@ def _stop_process(process: subprocess.Popen[bytes]) -> None:
 
 def run_installer(command: list[str], *, check: bool, timeout: float = 120,
                   env: dict[str, str] | None = None) -> subprocess.CompletedProcess[bytes]:
-    with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env) as process:
-        try:
-            code = process.wait(timeout=timeout)
-        except BaseException:
-            _stop_process(process)
-            raise
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    try:
+        code = process.wait(timeout=timeout)
+    except BaseException:
+        _stop_process(process)
+        raise
     if check and code:
         raise subprocess.CalledProcessError(code, command)
     return subprocess.CompletedProcess(command, code)

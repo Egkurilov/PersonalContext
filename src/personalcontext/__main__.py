@@ -11,15 +11,17 @@ import uvicorn
 import win32api
 import win32con
 import win32event
-import winerror
 from PIL import Image, ImageDraw
 
 from personalcontext.app import create_app
 from personalcontext.network.loopback.config import loopback_server_config
-from personalcontext.windows.lifecycle import mutex_name, request_shutdown
+from personalcontext.windows import startup_resources
+from personalcontext.windows.instance_lock import acquire_instance
+from personalcontext.windows.lifecycle import request_shutdown
 from personalcontext.windows.pairing_window import PairingWindow
 from personalcontext.windows.pause_capture import PauseCapture
 from personalcontext.windows.setup_owner import OwnerSetupWindow
+from personalcontext.windows.tray_status import show_status
 
 
 def main() -> int:
@@ -46,15 +48,18 @@ def main() -> int:
     except OSError:
         win32api.MessageBox(0, "Не удалось открыть каталог данных PersonalContext.", "PersonalContext", win32con.MB_ICONERROR)
         return 1
-    name = mutex_name(data_dir)
-    mutex = win32event.CreateMutex(None, False, name)  # type: ignore[arg-type]  # Default security attributes are supported by pywin32.
-    if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
-        mutex.Close()
+    lock = acquire_instance(data_dir)
+    if lock is None:
         webbrowser.open("http://127.0.0.1:17890/")
         return 0
-    stop_event = win32event.CreateEvent(None, True, False, name + "-stop")
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    name = lock.name
+    stop_event = None
+    listener = None
+    server: uvicorn.Server | None = None
+    thread: threading.Thread | None = None
     try:
+        stop_event = startup_resources.create_stop_event(name)
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 17890))
         listener.listen(128)
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
@@ -68,7 +73,6 @@ def main() -> int:
             time.sleep(0.05)
         if not server.started:
             server.should_exit = True
-            thread.join(timeout=5)
             win32api.MessageBox(0, "Не удалось запустить PersonalContext. Проверьте доступ к каталогу данных.", "PersonalContext", win32con.MB_ICONERROR)
             return 1
         image = Image.new("RGB", (64, 64), "#111820")
@@ -80,6 +84,7 @@ def main() -> int:
             pystray.MenuItem("Открыть", lambda: webbrowser.open("http://127.0.0.1:17890/"), default=True),
             pystray.MenuItem("Настроить владельца", lambda: owner_setup.open()),
             pystray.MenuItem("Сопрячь устройство", lambda: pairing.open()),
+            pystray.MenuItem("Состояние", lambda: show_status(app)),
             pystray.MenuItem("Приостановить сбор", lambda: pause_capture.open()),
             pystray.MenuItem("Выход", lambda icon: icon.stop()),
         ))
@@ -98,16 +103,15 @@ def main() -> int:
             win32event.SetEvent(stop_event)
             if watcher.is_alive():
                 watcher.join(timeout=5)
-            server.should_exit = True
-            thread.join(timeout=10)
         return 0
     except OSError:
-        win32api.MessageBox(0, "Не удалось открыть локальный порт или каталог данных.", "PersonalContext", win32con.MB_ICONERROR)
+        win32api.MessageBox(0, "Не удалось запустить PersonalContext. Проверьте ресурсы приложения.", "PersonalContext", win32con.MB_ICONERROR)
         return 1
     finally:
-        listener.close()
-        win32api.CloseHandle(stop_event)
-        mutex.Close()
+        if server is not None and thread is not None and thread.ident is not None:
+            server.should_exit = True
+            thread.join()
+        startup_resources.close_startup_resources(listener, stop_event, lock)
 
 
 if __name__ == "__main__":

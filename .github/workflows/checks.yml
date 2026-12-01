@@ -76,11 +76,16 @@ jobs:
           Write-Host 'Installer stage: compile'
           & $compiler /Qp installer/PersonalContext.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host 'Installer stage: autostart ownership smoke'
+          uv run python scripts/smoke_autostart_ownership.py $compiler
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host 'Installer stage: reproducibility smoke'
           uv run python scripts/smoke_installer_repro.py $compiler
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - if: runner.os == 'Windows'
         timeout-minutes: 10
+        env:
+          PC_CI_VERIFY_AUTOSTART: '1'
         run: uv run python -m scripts.installer_watchdog
       - if: runner.os == 'Windows'
         timeout-minutes: 15

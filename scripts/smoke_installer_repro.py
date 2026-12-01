@@ -19,7 +19,7 @@ def main() -> None:
         root = Path(directory)
         (root / "installer").mkdir()
         (root / "dist").mkdir()
-        for name in ("PersonalContext.iss", "VersionGuard.iss"):
+        for name in ("PersonalContext.iss", "VersionGuard.iss", "Autostart.iss"):
             shutil.copy2(repository / "installer" / name, root / "installer" / name)
         shutil.copytree(repository / "dist/PersonalContext", root / "dist/PersonalContext")
         hashes = []
