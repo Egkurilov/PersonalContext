@@ -80,4 +80,7 @@ async def status(request: Request) -> Response:
         return error(401, "unauthorized")
     if counts == "expired":
         return error(503, "unavailable")
-    return JSONResponse({"scope": "unexpired_event_normalization", **counts}, headers={"Cache-Control": "no-store"})
+    scheduler = request.app.state.scheduler
+    handler = scheduler.leased_handlers.get("event.normalize.v1") or scheduler.handlers.get("event.normalize.v1")
+    return JSONResponse({"scope": "unexpired_event_normalization", **counts, "handler_registered": callable(handler)},
+                        headers={"Cache-Control": "no-store"})

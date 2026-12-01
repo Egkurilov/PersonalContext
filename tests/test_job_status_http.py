@@ -74,9 +74,19 @@ class JobStatusHttpTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.headers["cache-control"], "no-store")
                 self.assertEqual(response.json(), {"scope": "unexpired_event_normalization", "pending": 0,
-                                                   "running": 0, "done": 0, "failed": 0})
+                                                   "running": 0, "done": 0, "failed": 0, "handler_registered": False})
                 self.assertNotIn("synthetic-secret", response.text)
                 self.assertNotIn("synthetic-sensitive-kind", response.text)
+                async def register():
+                    async def handler(_key, _token):
+                        return True
+                    client.app.state.scheduler.leased_handlers["event.normalize.v1"] = handler
+                client.portal.call(register)
+                self.assertIs(client.get("/api/v1/jobs/status").json()["handler_registered"], True)
+                async def unregister():
+                    client.app.state.scheduler.leased_handlers.clear()
+                client.portal.call(unregister)
+                self.assertIs(client.get("/api/v1/jobs/status").json()["handler_registered"], False)
                 self.assertEqual(client.get("/api/v1/jobs/status?foo=secret").status_code, 400)
                 client.cookies.clear()
                 self.assertEqual(client.get("/api/v1/jobs/status").status_code, 401)

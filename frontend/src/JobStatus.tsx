@@ -28,7 +28,9 @@ export function JobStatus() {
       Пауза и отзыв разрешений не удаляют сохранённые события. Часть событий и другие задания не показаны.</p>
     {state.kind === "loading" ? <p role="status">Проверяем состояние обработки…</p>
       : state.kind === "unavailable" ? <p role="status">Не удалось получить состояние обработки.</p>
-      : <><p>Состояние на момент последней проверки:</p><dl>
+      : <><p>{state.counts.handler_registered ? "Обработчик заданий зарегистрирован. Это не подтверждает, что он сейчас выполняется."
+        : "Обработчик заданий ещё не подключён; автоматическая обработка недоступна."}</p>
+        <p>Состояние на момент последней проверки:</p><dl>
         <dt>Ожидают</dt><dd>{state.counts.pending.toLocaleString("ru-RU")}</dd>
         <dt>В работе</dt><dd>{state.counts.running.toLocaleString("ru-RU")}</dd>
         <dt>Завершены</dt><dd>{state.counts.done.toLocaleString("ru-RU")}</dd>

@@ -56,14 +56,15 @@ class TombstonedJobStatusTests(unittest.TestCase):
 
         self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, setup_jobs))
         self.assertEqual(self.client.get("/api/v1/jobs/status").json(),
-                         {"scope": "unexpired_event_normalization", "pending": 2, "running": 1, "done": 1, "failed": 1})
+                         {"scope": "unexpired_event_normalization", "pending": 2, "running": 1, "done": 1, "failed": 1,
+                          "handler_registered": False})
         root = self.client.app.state.deletion_root
         append_identity(root, first["event_id"], source, "different-source-key")
         append_identity(root, str(uuid.uuid4()), source, second["source_event_key"])
         response = self.client.get("/api/v1/jobs/status")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"scope": "unexpired_event_normalization", "pending": 1,
-                                           "running": 0, "done": 1, "failed": 1})
+                                           "running": 0, "done": 1, "failed": 1, "handler_registered": False})
         self.assertNotIn(first["event_id"], response.text)
         self.assertNotIn(second["source_event_key"], response.text)
         (root / "journal.bin").unlink()
