@@ -13,7 +13,8 @@ from personalcontext.devices.extension_origin import (
 )
 
 _PATHS = {"/api/v1/devices/enroll": ("POST",), "/api/v1/device/heartbeat": ("POST",),
-          "/api/v1/device/config": ("GET", "POST"), "/api/v1/device/revoke": ("POST",), "/api/v1/ingest/batch": ("POST",)}
+          "/api/v1/device/config": ("GET", "POST"), "/api/v1/device/revoke": ("POST",), "/api/v1/ingest/batch": ("POST",),
+          "/api/v1/ingest/confirm": ("POST",)}
 _HEADERS = {"authorization", "content-type", "x-device-id"}
 
 

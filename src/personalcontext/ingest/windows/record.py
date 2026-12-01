@@ -17,10 +17,11 @@ from personalcontext.privacy.sanitizer.transaction import prepare_app
 
 
 def record_app(connection: sqlite3.Connection, event: AppActive, request: CaptureRequest,
-               context: SanitizerContext, latch: CaptureLatch, clock: Callable[[], datetime]) -> VisitResult | None:
+               context: SanitizerContext, latch: CaptureLatch, clock: Callable[[], datetime], *,
+               insert: bool = True) -> VisitResult | None:
     info = preflight(connection, event, "windows", clock)
     if info is None:
         return None
     safe = prepare_app(connection, request, context, {"app": event.payload.app, "title": event.payload.title},
                        latch=latch, clock=clock)
-    return record_sanitized(connection, event, request, {"app": safe.app, "title": safe.title}, *info) if safe else None
+    return record_sanitized(connection, event, request, {"app": safe.app, "title": safe.title}, *info, insert=insert) if safe else None

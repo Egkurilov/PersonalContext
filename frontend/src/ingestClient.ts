@@ -11,7 +11,7 @@ const devicePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const limit = 1024 * 1024;
 
-async function readResponse(response: Response, signal: AbortSignal): Promise<unknown> {
+export async function readResponse(response: Response, signal: AbortSignal): Promise<unknown> {
   if (response.status !== 200 || response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json"
     || !response.body) throw new Error();
   const reader = response.body.getReader();
