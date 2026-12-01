@@ -8,7 +8,11 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from check_installer_downgrade import verify_downgrade_guard
-from installer_autostart_probe import startup_shortcut, verify_shortcut
+from installer_autostart_probe import (
+    set_shortcut_arguments,
+    startup_shortcut,
+    verify_shortcut,
+)
 from installer_process import run_installer
 
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{13A96698-E7A8-4BA4-AD40-012D57D437C1}_is1"
@@ -40,6 +44,16 @@ def main():
             verify_downgrade_guard(command, UNINSTALL_KEY, install_dir)
             if shortcut is not None:
                 print("Installer smoke: explicit autostart", flush=True)
+                run_installer(command + ["/TASKS=autostart"], check=True)
+                verify_shortcut(shortcut, install_dir / "PersonalContext.exe")
+                print("Installer smoke: preserve modified shortcut", flush=True)
+                set_shortcut_arguments(shortcut, install_dir / "PersonalContext.exe", old="", new="--synthetic")
+                run_installer(command + ["/TASKS=autostart"], check=True)
+                set_shortcut_arguments(shortcut, install_dir / "PersonalContext.exe", old="--synthetic", new="")
+                print("Installer smoke: deselect autostart on update", flush=True)
+                run_installer(command + ["/TASKS="], check=True)
+                if shortcut.exists() or shortcut.is_symlink():
+                    raise RuntimeError("Autostart remained after deselection")
                 run_installer(command + ["/TASKS=autostart"], check=True)
                 verify_shortcut(shortcut, install_dir / "PersonalContext.exe")
             print("Installer smoke: frozen executable", flush=True)

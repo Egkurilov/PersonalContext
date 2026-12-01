@@ -11,7 +11,10 @@ class InstallerAutostartProbeTests(unittest.TestCase):
     def test_shortcut_target_and_arguments_are_checked(self):
         from win32com.client import Dispatch
 
-        from scripts.installer_autostart_probe import verify_shortcut
+        from scripts.installer_autostart_probe import (
+            set_shortcut_arguments,
+            verify_shortcut,
+        )
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "synthetic.lnk"
@@ -26,6 +29,8 @@ class InstallerAutostartProbeTests(unittest.TestCase):
             shortcut.Save()
             with self.assertRaises(RuntimeError):
                 verify_shortcut(path, expected)
+            set_shortcut_arguments(path, expected, old="--demo", new="")
+            verify_shortcut(path, expected)
 
     def test_missing_shortcut_is_rejected(self):
         from scripts.installer_autostart_probe import verify_shortcut
