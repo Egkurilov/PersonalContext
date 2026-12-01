@@ -2,9 +2,10 @@
 
 import sqlite3
 import time
-from functools import partial
+from collections.abc import Callable
 from pathlib import Path
 
+from personalcontext.ingest.deletion import retention_clock
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.content_expire_markers import (
     append_expired_content_locked,
@@ -20,6 +21,7 @@ from personalcontext.ingest.deletion.retention_clock import (
     _read,
     observe_retention_time,
 )
+from personalcontext.ingest.deletion.retention_queue_clock import RetentionPassClock
 from personalcontext.ingest.deletion.snapshot_async import reconcile_snapshot
 from personalcontext.ingest.deletion.store_guard import protected_store
 from personalcontext.jobs.writer import Writer
@@ -41,14 +43,14 @@ def automatic_expiry(connection: sqlite3.Connection, *, root: Path, latch: Captu
         raise
 
 
-def _ready(connection: sqlite3.Connection, now: int) -> bool:
+def _ready(connection: sqlite3.Connection, now: int, *, clock_guard: Callable[[], int] | None = None) -> bool:
     row = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
     if row is None:
         return False
     if not isinstance(row[0], str) or _GENERATION.fullmatch(row[0]) is None:
         raise RuntimeError("Retention unavailable")
     old_anchor = _read(connection, _MONO_ANCHOR)
-    current = observe_retention_time(connection, now)
+    current = observe_retention_time(connection, now, clock_guard=clock_guard)
     anchor = _read(connection, _MONO_ANCHOR)
     if old_anchor is None or anchor is None or current - anchor < _WARMUP:
         return False
@@ -62,17 +64,17 @@ def _automatic_expiry(connection: sqlite3.Connection, *, root: Path, latch: Capt
 
 
 def _prepare_scheduled(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch,
-                       now: int) -> tuple[str, tuple[str, ...], tuple[str, ...], int] | None:
+                       now: int, clock_guard: Callable[[], int] | None = None) -> tuple[str, tuple[str, ...], tuple[str, ...], int] | None:
     try:
-        if not _ready(connection, now):
+        if not _ready(connection, now, clock_guard=clock_guard):
             return None
-        recovery = prepare_expiry(connection, latch=latch, now=now)
+        recovery = prepare_expiry(connection, latch=latch, now=now, clock_guard=clock_guard)
         if recovery is None:
             return None
         with protected_store(root):
-            generation, identities = append_expired_locked(connection, root=root, now=now, limit=MAX_BATCH)
+            generation, identities = append_expired_locked(connection, root=root, now=now, limit=MAX_BATCH, clock_guard=clock_guard)
             contents = append_expired_content_locked(connection, root=root, now=now, limit=MAX_BATCH - len(identities),
-                                                    generation=generation)
+                                                    generation=generation, clock_guard=clock_guard)
         return generation, identities, contents, recovery
     except Exception:
         if not latch.is_paused():
@@ -81,10 +83,25 @@ def _prepare_scheduled(connection: sqlite3.Connection, *, root: Path, latch: Cap
 
 
 async def run_automatic_expiry(writer: Writer, *, root: Path, latch: CaptureLatch) -> bool:
-    stage = await writer.submit(partial(_prepare_scheduled, root=root, latch=latch, now=_wall_seconds()))
+    try:
+        guard = RetentionPassClock(_wall_seconds, retention_clock._monotonic_seconds)
+    except Exception:
+        if not latch.is_paused():
+            latch.pause()
+        raise
+
+    def prepare(connection: sqlite3.Connection) -> tuple[str, tuple[str, ...], tuple[str, ...], int] | None:
+        try:
+            return _prepare_scheduled(connection, root=root, latch=latch, now=guard.check(), clock_guard=guard.check)
+        except Exception:
+            if not latch.is_paused():
+                latch.pause()
+            raise
+
+    stage = await writer.submit(prepare)
     if stage is None:
         return False
     generation, identities, contents, recovery = stage
     await reconcile_snapshot(writer, root=root, latch=latch, generation=generation, identities=identities,
-                             content_identities=contents, recovery=recovery)
+                             content_identities=contents, recovery=recovery, clock_guard=guard.check)
     return len(identities) + len(contents) == MAX_BATCH

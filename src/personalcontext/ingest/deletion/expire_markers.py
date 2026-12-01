@@ -1,6 +1,7 @@
 """Append a bounded expiry batch while holding the deletion-store lock."""
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
@@ -11,7 +12,8 @@ from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _append_verified_marker, _load_locked
 
 
-def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: int, limit: int) -> tuple[str, tuple[str, ...]]:
+def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: int, limit: int,
+                          clock_guard: Callable[[], int] | None = None) -> tuple[str, tuple[str, ...]]:
     """The caller holds the store lock until journal-backed reconciliation completes."""
     connection.execute("BEGIN IMMEDIATE")
     try:
@@ -28,6 +30,8 @@ def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: in
             raise RuntimeError("Retention unavailable")
         if connection.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<0 LIMIT 1").fetchone():
             raise RuntimeError("Retention unavailable")
+        if clock_guard is not None:
+            clock_guard()
         rows = connection.execute("SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
                                   "FROM events e LEFT JOIN jobs j ON j.idempotency_key=e.job_key "
                                   "WHERE e.expires_at<=? ORDER BY e.expires_at,e.event_id LIMIT ?", (now, limit)).fetchall()
@@ -37,6 +41,8 @@ def append_expired_locked(connection: sqlite3.Connection, *, root: Path, now: in
         for event_id, source_id, source_key, *_ in rows:
             marker = deletion_marker(key, event_id, source_id, source_key)
             if not coverage.covers(marker):
+                if clock_guard is not None:
+                    clock_guard()
                 checkpoint = _append_verified_marker(root, protected, checkpoint, marker)
                 coverage.add(marker)
         return generation, tuple(row[0] for row in rows)

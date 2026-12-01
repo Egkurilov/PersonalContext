@@ -1,6 +1,7 @@
 """Append content-expiry markers under the same protected journal lock."""
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from personalcontext.ingest.deletion.binding import _BINDING
@@ -13,7 +14,7 @@ from personalcontext.ingest.deletion.store import _append_verified_marker, _load
 
 
 def append_expired_content_locked(connection: sqlite3.Connection, *, root: Path, now: int,
-                                  limit: int, generation: str) -> tuple[str, ...]:
+                                  limit: int, generation: str, clock_guard: Callable[[], int] | None = None) -> tuple[str, ...]:
     """Caller holds the journal lock; no content or identifier is logged."""
     if limit <= 0:
         return ()
@@ -28,6 +29,8 @@ def append_expired_content_locked(connection: sqlite3.Connection, *, root: Path,
         protected, _, markers, checkpoint = _load_locked(root, expected_generation=generation)
         key = _open_key(protected)
         coverage = MarkerCoverage(markers)
+        if clock_guard is not None:
+            clock_guard()
         rows = connection.execute("SELECT c.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
             "FROM contents c LEFT JOIN events e ON e.event_id=c.event_id "
             "LEFT JOIN jobs j ON j.idempotency_key=e.job_key "
@@ -39,6 +42,8 @@ def append_expired_content_locked(connection: sqlite3.Connection, *, root: Path,
         for event, source, source_key, *_ in rows:
             marker = content_marker(key, event, source, source_key)
             if not coverage.covers(marker, deletion_marker(key, event, source, source_key)):
+                if clock_guard is not None:
+                    clock_guard()
                 checkpoint = _append_verified_marker(root, protected, checkpoint, marker)
                 coverage.add(marker)
         return tuple(row[0] for row in rows)

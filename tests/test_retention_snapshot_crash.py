@@ -27,10 +27,12 @@ async def run():
     writer = Writer(Path(sys.argv[1]))
     await writer.start()
     latch = CaptureLatch()
-    with (patch('personalcontext.ingest.deletion.automatic._wall_seconds', side_effect=[1999, 2059]),
-          patch('personalcontext.ingest.deletion.retention_clock._monotonic_seconds', side_effect=[1000, 1060, 1060]),
+    clock = [1999, 1000]
+    with (patch('personalcontext.ingest.deletion.automatic._wall_seconds', side_effect=lambda: clock[0]),
+          patch('personalcontext.ingest.deletion.retention_clock._monotonic_seconds', side_effect=lambda: clock[1]),
           patch('personalcontext.ingest.deletion.snapshot_async.scan_snapshot', side_effect=lambda *_: os._exit(23))):
         await run_automatic_expiry(writer, root=Path(sys.argv[2]), latch=latch)
+        clock[:] = [2059, 1060]
         await run_automatic_expiry(writer, root=Path(sys.argv[2]), latch=latch)
     os._exit(24)
 

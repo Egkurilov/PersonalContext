@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from collections.abc import Callable
 from concurrent.futures import Future
 from functools import partial
 from pathlib import Path
@@ -26,8 +27,11 @@ def _close(snapshot: ReconciliationSnapshot, _future: Future[int | None]) -> Non
 
 
 async def reconcile_snapshot(writer: Writer, *, root: Path, latch: CaptureLatch, generation: str,
-                             identities: tuple[str, ...], recovery: int, content_identities: tuple[str, ...] = ()) -> None:
+                             identities: tuple[str, ...], recovery: int, content_identities: tuple[str, ...] = (),
+                             clock_guard: Callable[[], int] | None = None) -> None:
     for _ in range(3):
+        if clock_guard is not None:
+            clock_guard()
         token = await writer.submit(capture_token)
         cancelled = threading.Event()
         task = asyncio.create_task(asyncio.to_thread(scan_snapshot, writer.path, root, cancelled, generation))
@@ -42,7 +46,10 @@ async def reconcile_snapshot(writer: Writer, *, root: Path, latch: CaptureLatch,
             snapshot.close()
             raise RuntimeError("Retention unavailable")
         try:
-            future: Future[int | None] = writer.submit_future(partial(commit_snapshot, root=root, snapshot=snapshot, token=token))
+            operation = partial(commit_snapshot, root=root, snapshot=snapshot, token=token)
+            if clock_guard is not None:
+                operation = partial(commit_snapshot, root=root, snapshot=snapshot, token=token, clock_guard=clock_guard)
+            future: Future[int | None] = writer.submit_future(operation)
         except BaseException:
             snapshot.close()
             raise

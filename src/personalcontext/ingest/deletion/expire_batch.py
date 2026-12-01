@@ -1,6 +1,7 @@
 """Bounded internal expiry using the authenticated deletion journal."""
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from personalcontext.ingest.deletion.content_expire_markers import (
@@ -25,11 +26,12 @@ def expire_batch(connection: sqlite3.Connection, *, root: Path, latch: CaptureLa
         raise
 
 
-def prepare_expiry(connection: sqlite3.Connection, *, latch: CaptureLatch, now: int) -> int | None:
+def prepare_expiry(connection: sqlite3.Connection, *, latch: CaptureLatch, now: int,
+                   clock_guard: Callable[[], int] | None = None) -> int | None:
     if (connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,)
             or type(now) is not int or not 0 <= now <= 2**53 - 1):
         raise ValueError("Retention unavailable")
-    observe_retention_time(connection, now)
+    observe_retention_time(connection, now, clock_guard=clock_guard)
     if (connection.execute("SELECT 1 FROM events WHERE typeof(expires_at)!='integer' OR expires_at<0 OR expires_at<=? "
                            "LIMIT 1", (now,)).fetchone() is None
             and connection.execute("SELECT 1 FROM contents WHERE typeof(expires_at)!='integer' OR expires_at<0 OR expires_at<=? "

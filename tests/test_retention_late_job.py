@@ -35,10 +35,12 @@ class RetentionLateJobTests(unittest.IsolatedAsyncioTestCase):
                     connection.execute("UPDATE jobs SET status='running' WHERE idempotency_key=?", (job,))
                     connection.commit()
                 return scan_snapshot(path, store, cancelled, generation)
-            with (patch("personalcontext.ingest.deletion.automatic._wall_seconds", side_effect=[1999, 2059]),
-                  patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=[1000, 1060, 1060]),
+            clock = [1999, 1000]
+            with (patch("personalcontext.ingest.deletion.automatic._wall_seconds", side_effect=lambda: clock[0]),
+                  patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=lambda: clock[1]),
                   patch("personalcontext.ingest.deletion.snapshot_async.scan_snapshot", side_effect=scan)):
                 self.assertFalse(await run_automatic_expiry(self.writer, root=root, latch=self.latch))
+                clock[:] = [2059, 1060]
                 with self.assertRaises(ValueError):
                     await run_automatic_expiry(self.writer, root=root, latch=self.latch)
             self.assertEqual(await self.counts(), (2, 2))

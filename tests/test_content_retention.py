@@ -40,9 +40,11 @@ class ContentRetentionTests(unittest.IsolatedAsyncioTestCase):
                     "VALUES (?,?,?,?,?,?)", (first["event_id"], body, hashlib.sha256(body.encode()).digest(), 1016, 2000, 3))
 
             await self.writer.submit(insert)
-            with (patch("personalcontext.ingest.deletion.automatic._wall_seconds", side_effect=[1999, 2059]),
-                  patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=[1000, 1060, 1060])):
+            clock = [1999, 1000]
+            with (patch("personalcontext.ingest.deletion.automatic._wall_seconds", side_effect=lambda: clock[0]),
+                  patch("personalcontext.ingest.deletion.retention_clock._monotonic_seconds", side_effect=lambda: clock[1])):
                 self.assertFalse(await run_automatic_expiry(self.writer, root=root, latch=self.latch))
+                clock[:] = [2059, 1060]
                 self.assertFalse(await run_automatic_expiry(self.writer, root=root, latch=self.latch))
             self.assertEqual(await self.counts(), (2, 2))
             self.assertEqual(await self.writer.submit(lambda c: c.execute("SELECT count(*) FROM contents").fetchone()[0]), 0)

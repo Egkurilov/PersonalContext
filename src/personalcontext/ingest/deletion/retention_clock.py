@@ -2,6 +2,7 @@
 
 import sqlite3
 import time
+from collections.abc import Callable
 
 _KEY = "retention.clock.v1"
 _WALL_ANCHOR = "retention.anchor.wall.v1"
@@ -30,7 +31,8 @@ def _read(connection: sqlite3.Connection, key: str) -> int | None:
     return int(value)
 
 
-def observe_retention_time(connection: sqlite3.Connection, now: int) -> int:
+def observe_retention_time(connection: sqlite3.Connection, now: int, *,
+                           clock_guard: Callable[[], int] | None = None) -> int:
     """Commit the observation before markers are written or rows removed."""
     if connection.in_transaction or type(now) is not int or not 0 <= now <= _MAX:
         raise RetentionClockError("Retention clock unavailable")
@@ -39,6 +41,8 @@ def observe_retention_time(connection: sqlite3.Connection, now: int) -> int:
         if type(monotonic) is not int or not 0 <= monotonic <= _MAX:
             raise RetentionClockError("Retention clock unavailable")
         connection.execute("BEGIN IMMEDIATE")
+        if clock_guard is not None:
+            clock_guard()
         previous = _read(connection, _KEY)
         wall_anchor, mono_anchor = _read(connection, _WALL_ANCHOR), _read(connection, _MONO_ANCHOR)
         mono_last = _read(connection, _MONO_LAST)
