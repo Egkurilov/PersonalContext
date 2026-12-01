@@ -67,8 +67,8 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
             yield
         finally:
             app.state.ready = False
-            await app.state.private_listener.stop()
             app.state.capture_latch.pause()
+            await app.state.private_listener.stop()
             await asyncio.to_thread(app.state.capture_latch.drain, 10)
             await audit_housekeeping.stop()
             await executor.close()
