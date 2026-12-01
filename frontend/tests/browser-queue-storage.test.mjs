@@ -4,7 +4,7 @@ import { indexedDB } from "fake-indexeddb";
 import { openQueue } from "../../extensions/browser/core/queue/storageDb.ts";
 import { enqueue, snapshot } from "../../extensions/browser/core/queue/storage.ts";
 
-const options = { maxBytes: 100, maxAgeMs: 100 };
+const options = { maxBytes: 204, maxAgeMs: 100 };
 let counter = 0;
 const open = () => openQueue(indexedDB, `synthetic-queue-${++counter}`);
 const item = (id, payload) => ({ id, payload });
@@ -89,7 +89,7 @@ test("invalid inputs and backward clocks do not mutate the queue", async () => {
   const db = await open();
   await enqueue(db, item("event-a", "synthetic"), 10, options);
   await assert.rejects(enqueue(db, item("event-b", "bad"), 9, options));
-  await assert.rejects(enqueue(db, item("event-b", "x".repeat(101)), 11, options));
+  await assert.rejects(enqueue(db, item("event-b", "x".repeat(205)), 11, options));
   await assert.rejects(enqueue(db, item("event/b", "x"), 11, options));
   assert.deepEqual((await snapshot(db, 11, options)).items.map((x) => x.id), ["event-a"]);
   db.close();

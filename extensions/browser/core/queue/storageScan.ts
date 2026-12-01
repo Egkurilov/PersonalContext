@@ -1,14 +1,15 @@
 import { visit } from "./storageDb.ts";
 
-export type QueueItem = { id: string; payload: string; created: number };
+export type QueueItem = { id: string; payload: string; created: number; generation: string };
 export const MAX_ITEM_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 
 export function validItem(value: unknown): value is QueueItem {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as QueueItem;
-  return Object.keys(item).sort().join(",") === "created,id,payload" && typeof item.id === "string"
+  return Object.keys(item).sort().join(",") === "created,generation,id,payload" && typeof item.id === "string"
     && /^[A-Za-z0-9_-]{1,64}$/.test(item.id) && typeof item.payload === "string"
+    && typeof item.generation === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(item.generation)
     && Number.isSafeInteger(item.created) && item.created >= 0
     && encoder.encode(item.payload).byteLength <= MAX_ITEM_BYTES;
 }
