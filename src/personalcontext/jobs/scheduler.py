@@ -35,9 +35,11 @@ class Scheduler:
         self.maintenance: PeriodicMaintenance | None = None
 
     async def start(self) -> None:
-        if self.task is not None or self.stopping.is_set():
+        if self.task is not None or self.stopping.is_set() or self.writer.closed:
             raise RuntimeError("Scheduler cannot be restarted")
         await self.writer.start()
+        if self.task is not None or self.stopping.is_set() or self.writer.closed:
+            raise RuntimeError("Scheduler cannot be restarted")
         self.task = asyncio.create_task(self._run(), name="job-scheduler")
 
     async def enqueue(self, kind: str, key: str) -> bool:
