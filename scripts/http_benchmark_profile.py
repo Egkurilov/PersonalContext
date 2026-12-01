@@ -5,15 +5,23 @@ import time
 from contextlib import contextmanager
 from unittest.mock import patch
 
+from personalcontext.ingest.browser.ledger import record as browser_record
 from personalcontext.ingest.deletion import gate
 from personalcontext.ingest.transport import prefilter
 from personalcontext.ingest.visit import batch
+from personalcontext.privacy.sanitizer import transaction
 
 _STAGES = (
     (gate, "available_slots", "capacity"),
     (prefilter, "device_policy_allows", "prefilter_authorization"),
     (batch, "device_policy_allows", "commit_authorization"),
     (prefilter, "sanitize_candidate", "prefilter_sanitize"),
+    (prefilter, "current_request", "prefilter_policy_version"),
+    (browser_record, "preflight", "record_preflight"),
+    (browser_record, "prepare_web", "record_prepare_web"),
+    (browser_record, "record_sanitized", "record_persist"),
+    (transaction, "load_policy", "record_policy_load"),
+    (transaction, "_effective_context", "record_filter_load"),
     (batch, "_record", "record"),
     (prefilter, "_prepare_locked", "prefilter_total"),
 )
