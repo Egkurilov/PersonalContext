@@ -115,6 +115,6 @@ class IngestLoopbackSocketTests(unittest.TestCase):
             self.assertEqual(client.post("/api/v1/ingest/batch", json=[event], headers=device).status_code, 401)
         with closing(sqlite3.connect(path)) as connection:
             rows = connection.execute("SELECT payload_json FROM events").fetchall()
-            self.assertEqual(len(rows), 101)
+            self.assertEqual(len(rows), 102)
             self.assertEqual(json.loads(rows[0][0])["url"], "https://example.org/article")
-            self.assertEqual(connection.execute("SELECT count(*) FROM jobs").fetchone()[0], 101)
+            self.assertEqual(connection.execute("SELECT count(*) FROM jobs").fetchone()[0], 102)

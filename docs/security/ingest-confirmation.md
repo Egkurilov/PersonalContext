@@ -19,3 +19,8 @@ rechecking authorization, epoch, claim, hashes and expiry. Unknown entries keep
 their prior state; confirmation itself never makes an entry eligible for replay.
 The queue and endpoint do not enable collection or establish LAN access.
 Actual browser/host acceptance remains open.
+
+A Windows synthetic test uses the real local HTTP server and a Node queue with
+an in-memory IndexedDB substitute. It drops a completed batch response, then
+confirms one committed event while retaining a rejected event as unknown. This
+does not exercise MV3, persistent browser storage or a second device.

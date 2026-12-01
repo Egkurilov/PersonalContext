@@ -23,8 +23,8 @@ jobs:
       - run: uv run python scripts/check_index.py
       - run: uv run ruff check src tests scripts
       - run: uv run mypy src/personalcontext
-      - run: uv run python -m unittest discover -s tests -v
       - run: npm ci --prefix frontend
+      - run: uv run python -m unittest discover -s tests -v
       - run: uv run python scripts/smoke_extension_pairing_source.py
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_extension_edge.py
@@ -43,6 +43,7 @@ jobs:
       - run: npm test --prefix frontend
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/delivery.ts
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/retry.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/confirm.ts
       - run: npm run build --prefix frontend
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_fresh_clone.py
@@ -66,7 +67,6 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/package.ps1
-
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_frozen_repro.py
       - if: runner.os == 'Windows'
