@@ -1,7 +1,7 @@
 import asyncio
 import threading
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 from pathlib import Path
 
@@ -43,27 +43,30 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
             app.state.demo_response = seed_demo(database_path)
         fail_closed = failure_callback(app, app.state.capture_latch)
         scheduler = Scheduler(database_path, {}, on_storage_failure=fail_closed, capture_latch=app.state.capture_latch)
-        scheduler.maintenance = PeriodicMaintenance(partial(run_automatic_expiry, scheduler.writer,
-            root=deletion_root or database_path.parent / "deletion", latch=app.state.capture_latch), interval=60, retry_interval=1)
-        executor = PasswordExecutor()
-        audit_housekeeping = AuditHousekeeping(scheduler.writer, on_failure=fail_closed)
+        startup = AsyncExitStack()
+        startup.push_async_callback(scheduler.stop)
         try:
+            scheduler.maintenance = PeriodicMaintenance(partial(run_automatic_expiry, scheduler.writer,
+                root=deletion_root or database_path.parent / "deletion", latch=app.state.capture_latch), interval=60, retry_interval=1)
+            executor = PasswordExecutor()
+            startup.push_async_callback(executor.close)
+            audit_housekeeping = AuditHousekeeping(scheduler.writer, on_failure=fail_closed)
+            startup.push_async_callback(audit_housekeeping.stop)
             await scheduler.writer.start()
             await scheduler.writer.submit(partial(reconcile_bound, root=deletion_root or database_path.parent / "deletion"))
             await scheduler.start()
             await audit_housekeeping.start()
             app.state.owner_login = await OwnerLogin.create(scheduler.writer, executor)
             app.state.owner_bootstrap = OwnerBootstrap(scheduler.writer, executor)
+            app.state.scheduler = scheduler
+            app.state.private_listener = PrivateListener(app, scheduler.writer, app.state.private_tls_dir)
+            app.state.audit_housekeeping = audit_housekeeping
+            app.state.loop = asyncio.get_running_loop()
+            app.state.ready = True
         except BaseException:
-            await audit_housekeeping.stop()
-            await executor.close()
-            await scheduler.stop()
+            await startup.aclose()
             raise
-        app.state.scheduler = scheduler
-        app.state.private_listener = PrivateListener(app, scheduler.writer, app.state.private_tls_dir)
-        app.state.audit_housekeeping = audit_housekeeping
-        app.state.loop = asyncio.get_running_loop()
-        app.state.ready = True
+        startup.pop_all()
         try:
             yield
         finally:
