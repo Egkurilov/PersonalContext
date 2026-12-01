@@ -17,21 +17,22 @@ export function validItem(value: unknown): value is QueueItem {
 /** Limit the serialized record size; IndexedDB implementation overhead is separate. */
 export const byteSize = (item: QueueItem): number => encoder.encode(JSON.stringify(item)).byteLength;
 
-export async function clean(store: IDBObjectStore, now: number, age: number, cap: number, reserve: number): Promise<{
+export async function clean(store: IDBObjectStore, now: number, age: number, cap: number, reserve: number,
+  onRemove: (item: QueueItem) => void): Promise<{
   expired: number; overflow: number;
 }> {
   let bytes = 0, expired = 0, overflow = 0;
   await visit(store, (cursor) => {
     const item: unknown = cursor.value;
     if (!validItem(item) || item.created > now) throw new Error();
-    if (now - item.created >= age) { cursor.delete(); expired++; }
+    if (now - item.created >= age) { onRemove(item); cursor.delete(); expired++; }
     else bytes += byteSize(item);
   });
   if (bytes + reserve > cap) {
     await visit(store, (cursor) => {
       const item: unknown = cursor.value;
       if (!validItem(item)) throw new Error();
-      if (bytes + reserve > cap) { bytes -= byteSize(item); overflow++; cursor.delete(); }
+      if (bytes + reserve > cap) { bytes -= byteSize(item); overflow++; onRemove(item); cursor.delete(); }
     });
   }
   return { expired, overflow };

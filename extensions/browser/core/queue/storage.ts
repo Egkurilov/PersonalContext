@@ -2,7 +2,7 @@
 import { requestResult, transactionDone, visit } from "./storageDb.ts";
 import { byteSize, clean, MAX_ITEM_BYTES, validItem } from "./storageScan.ts";
 import type { QueueItem } from "./storageScan.ts";
-import { validMarker } from "./refs.ts";
+import { forgetRetryable, validMarker } from "./refs.ts";
 import type { DeliveryRef } from "./refs.ts";
 
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -60,7 +60,8 @@ export async function enqueue(db: IDBDatabase, input: { id: string; payload: str
     requireEpoch(meta, epoch);
     const item: QueueItem = { id: input?.id, payload: input?.payload, created: now, generation: crypto.randomUUID() };
     if (!validItem(item) || byteSize(item) > MAX_ITEM_BYTES || byteSize(item) > options.maxBytes) throw new Error();
-    const before = await clean(store, now, options.maxAgeMs, options.maxBytes, 0);
+    const onRemove = (item: QueueItem) => forgetRetryable(meta, item);
+    const before = await clean(store, now, options.maxAgeMs, options.maxBytes, 0, onRemove);
     meta.expired += before.expired;
     meta.overflow += before.overflow;
     const existing: unknown = await requestResult(store.get(item.id));
@@ -68,7 +69,7 @@ export async function enqueue(db: IDBDatabase, input: { id: string; payload: str
       if (!validItem(existing)) throw new Error();
       return { status: existing.payload === item.payload ? "duplicate" : "conflict", overflow: before.overflow };
     }
-    const extra = await clean(store, now, options.maxAgeMs, options.maxBytes, byteSize(item));
+    const extra = await clean(store, now, options.maxAgeMs, options.maxBytes, byteSize(item), onRemove);
     meta.expired += extra.expired;
     meta.overflow += extra.overflow;
     store.add(item);
@@ -85,7 +86,7 @@ export async function snapshot(db: IDBDatabase, now: number, options: QueueOptio
 }> {
   return transaction(db, now, options, async (store, meta) => {
     requireEpoch(meta, epoch);
-    const removed = await clean(store, now, options.maxAgeMs, options.maxBytes, 0);
+    const removed = await clean(store, now, options.maxAgeMs, options.maxBytes, 0, (item) => forgetRetryable(meta, item));
     meta.expired += removed.expired;
     meta.overflow += removed.overflow;
     const items: QueueItem[] = [];

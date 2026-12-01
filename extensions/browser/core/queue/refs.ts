@@ -33,6 +33,16 @@ export function referencesMatch(refs: DeliveryRef[] | null, items: QueueItem[]):
     && refs.every((ref, index) => ref.id === items[index].id && ref.generation === items[index].generation);
 }
 
+/** Only a completed single-attempt response permits forgetting an evicted row. */
+export function forgetRetryable(meta: { delivery: string | null; deliveryRefs: DeliveryRef[] | null }, item: QueueItem): void {
+  if (!meta.deliveryRefs) return;
+  const kept = meta.deliveryRefs.filter((ref) => !(ref.state === "retryable" && ref.id === item.id
+    && ref.generation === item.generation));
+  if (kept.length === meta.deliveryRefs.length) return;
+  meta.deliveryRefs = kept.length ? kept : null;
+  if (!kept.length) meta.delivery = null;
+}
+
 export async function makeRefs(items: QueueItem[], states: RefState[]): Promise<DeliveryRef[]> {
   try {
     if (items.length !== states.length) throw new Error();
