@@ -12,6 +12,28 @@ from unittest.mock import patch
 
 
 class InstallerProcessTests(unittest.TestCase):
+    def test_failed_stop_does_not_wait_unbounded_for_child(self):
+        from scripts.installer_process import run_installer
+
+        children = []
+
+        def failed_stop(process):
+            children.append(process)
+            raise RuntimeError("synthetic stop failure")
+
+        started = time.monotonic()
+        try:
+            with (patch("scripts.installer_process._stop_process", side_effect=failed_stop),
+                  self.assertRaisesRegex(RuntimeError, "synthetic stop failure")):
+                run_installer([sys.executable, "-c", "import time; time.sleep(4)"], check=True, timeout=0.2)
+            elapsed = time.monotonic() - started
+        finally:
+            for process in children:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=5)
+        self.assertLess(elapsed, 2)
+
     def test_timeout_remains_bounded_with_inherited_output_handles(self):
         path = Path(__file__).resolve().parent.parent / "scripts/installer_process.py"
         spec = importlib.util.spec_from_file_location("installer_process", path)
