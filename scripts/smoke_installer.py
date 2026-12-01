@@ -8,12 +8,20 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from check_installer_downgrade import verify_downgrade_guard
+from installer_autostart_probe import startup_shortcut, verify_shortcut
 from installer_process import run_installer
 
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{13A96698-E7A8-4BA4-AD40-012D57D437C1}_is1"
 
 
 def main():
+    check_autostart = os.environ.get("PC_CI_VERIFY_AUTOSTART") == "1"
+    if check_autostart and (os.environ.get("GITHUB_ACTIONS") != "true"
+                            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        raise RuntimeError("Autostart smoke requires a GitHub-hosted runner")
+    shortcut = startup_shortcut() if check_autostart else None
+    if shortcut is not None and (shortcut.exists() or shortcut.is_symlink()):
+        raise RuntimeError("Existing startup shortcut; installer smoke skipped")
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY):
             raise RuntimeError("PersonalContext is already installed for this user; installer smoke skipped")
@@ -26,8 +34,14 @@ def main():
         try:
             print("Installer smoke: initial install", flush=True)
             run_installer(command, check=True)
+            if shortcut is not None and (shortcut.exists() or shortcut.is_symlink()):
+                raise RuntimeError("Autostart enabled by default")
             print("Installer smoke: version guard", flush=True)
             verify_downgrade_guard(command, UNINSTALL_KEY, install_dir)
+            if shortcut is not None:
+                print("Installer smoke: explicit autostart", flush=True)
+                run_installer(command + ["/TASKS=autostart"], check=True)
+                verify_shortcut(shortcut, install_dir / "PersonalContext.exe")
             print("Installer smoke: frozen executable", flush=True)
             subprocess.run([sys.executable, "scripts/smoke_frozen.py", str(install_dir / "PersonalContext.exe")], check=True, timeout=90)
             env = os.environ.copy()
@@ -50,6 +64,8 @@ def main():
                 print("Installer smoke: reinstall while running", flush=True)
                 run_installer(command + ["/CLOSEAPPLICATIONS"], env=env, check=True)
                 running.wait(timeout=10)
+                if shortcut is not None:
+                    verify_shortcut(shortcut, install_dir / "PersonalContext.exe")
             finally:
                 if running.poll() is None:
                     running.terminate()
@@ -61,6 +77,8 @@ def main():
                 print("Installer smoke: silent uninstall", flush=True)
                 run_installer([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], check=True)
         assert not (install_dir / "PersonalContext.exe").exists()
+        if shortcut is not None and (shortcut.exists() or shortcut.is_symlink()):
+            raise RuntimeError("Autostart shortcut remained after uninstall")
     print("Per-user install, reinstall and silent uninstall passed")
 
 

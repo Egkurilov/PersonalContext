@@ -74,6 +74,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - if: runner.os == 'Windows'
         timeout-minutes: 10
+        env:
+          PC_CI_VERIFY_AUTOSTART: '1'
         run: uv run python -m scripts.installer_watchdog
       - if: runner.os == 'Windows'
         timeout-minutes: 15
