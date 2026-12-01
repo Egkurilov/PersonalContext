@@ -25,8 +25,9 @@ def sanitize_text(value: object, max_bytes: object, *, allow_multiline: bool = T
     if len(value) > max_bytes:
         return None
     if type(value) is str and not allow_multiline and _SIMPLE_KEY.fullmatch(value):
-        # This alphabet is unchanged by NFKC, HTML/URL decoding and UTF-8 encoding.
-        text = view = value
+        # This alphabet cannot contain the separators required by the other checks below.
+        # Keep the digit, phone and length checks: they can match within this alphabet.
+        return None if _DIGITS.search(value) or _PHONE.search(value) or _LONG.search(value) else value
     else:
         try:
             text = unicodedata.normalize("NFKC", html.unescape(value))

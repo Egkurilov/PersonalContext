@@ -29,3 +29,15 @@ class SanitizerAsciiEquivalenceTests(unittest.TestCase):
                 actual = text.sanitize_text(value, 64, allow_multiline=False)
                 with patch.object(text, "_SIMPLE_KEY", re.compile(r"(?!)")):
                     self.assertEqual(actual, text.sanitize_text(value, 64, allow_multiline=False))
+
+    def test_key_boundaries_match_full_sensitive_checks(self):
+        samples = ["password", "SECRET", "bearer", "private-key", "http", "1234567", "12345678",
+                   "1-2-3-4-5-6-7-8", "1-------2", "a1-------2b", "x" * 31, "x" * 32,
+                   "a_12345678_z", "9" * 31, "-" * 31, "seed-899999"]
+        rng = random.Random(2026)
+        alphabet = string.ascii_letters + string.digits + "_-"
+        samples += ["".join(rng.choices(alphabet, k=rng.randrange(1, 65))) for _ in range(10000)]
+        actual = [text.sanitize_text(value, 64, allow_multiline=False) for value in samples]
+        with patch.object(text, "_SIMPLE_KEY", re.compile(r"(?!)")):
+            expected = [text.sanitize_text(value, 64, allow_multiline=False) for value in samples]
+        self.assertEqual(actual, expected)
