@@ -1,11 +1,13 @@
 """Exercise the Inno shortcut ownership helper using only temporary files."""
 
+import os
 import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+import win32api
 from win32com.client import Dispatch
 
 
@@ -49,10 +51,10 @@ end;
         foreign = root / "other" / "PersonalContext.exe"
         link, result = root / "synthetic.lnk", root / "result.txt"
 
-        def invoke(expected: str) -> None:
+        def invoke(expected: str, expected_target: Path = target) -> None:
             result.unlink(missing_ok=True)
             process = subprocess.run([str(executable), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-                                      f"/link={link}", f"/target={target}", f"/result={result}"],
+                                      f"/link={link}", f"/target={expected_target}", f"/result={result}"],
                                      check=False, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      creationflags=subprocess.CREATE_NO_WINDOW)
             if process.returncode == 0 or result.read_text(encoding="ascii") != expected:
@@ -79,6 +81,21 @@ end;
                 raise RuntimeError("Read-only shortcut removed")
         finally:
             link.chmod(stat.S_IREAD | stat.S_IWRITE)
+        target.parent.mkdir()
+        target.touch()
+        foreign.parent.mkdir()
+        foreign.touch()
+        short = win32api.GetShortPathName(str(target))
+        if os.path.normcase(short) != os.path.normcase(str(target)):
+            create_shortcut(link, foreign)
+            invoke("refused", Path(short))
+            if not link.is_file():
+                raise RuntimeError("Foreign shortcut removed for short path")
+            create_shortcut(link, target)
+            invoke("ok", Path(short))
+            if link.exists():
+                raise RuntimeError("Matching short-path shortcut not removed")
+            create_shortcut(link, target)
         invoke("ok")
         if link.exists():
             raise RuntimeError("Owned shortcut not removed")
