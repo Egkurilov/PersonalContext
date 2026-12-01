@@ -65,7 +65,8 @@ class PreviewRecoveryTests(unittest.TestCase):
     def test_normal_pause_does_not_hide_unmarked_event(self):
         event_id = self.prepared()
         self.client.app.state.capture_latch.pause()
-        self.assertEqual(self.preview(event_id, "event"), {"scope": "event", "events": 1, "contents": 0, "jobs": 1})
+        self.assertEqual({k: v for k, v in self.preview(event_id, "event").items() if k != "confirmation_token"},
+                         {"scope": "event", "events": 1, "contents": 0, "jobs": 1})
 
     def test_expired_event_and_expired_content_are_unavailable(self):
         event_id = self.prepared()

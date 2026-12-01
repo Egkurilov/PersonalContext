@@ -37,5 +37,5 @@ class PreviewRestartTests(unittest.TestCase):
         login = self.client.post("/api/v1/auth/login", json={"password": CANDIDATE}, headers={"Origin": ORIGIN})
         self.assertEqual(login.status_code, 200)
         self.owner_headers = {"Origin": ORIGIN, "X-CSRF-Token": login.json()["csrf"]}
-        self.assertEqual(self.preview(event_id, "event"), {"scope": "event", "events": 0, "contents": 0, "jobs": 0})
+        self.assertEqual(self.preview(event_id, "event"), {"scope": "event", "events": 0, "contents": 0, "jobs": 0, "confirmation_token": None})
         self.assertTrue(self.client.app.state.capture_latch.is_paused())

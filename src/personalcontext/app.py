@@ -20,6 +20,7 @@ from personalcontext.demo.seed import DemoResponse, seed_demo
 from personalcontext.ingest.deletion.automatic import run_automatic_expiry
 from personalcontext.ingest.deletion.binding import reconcile_bound
 from personalcontext.ingest.deletion.clock_recovery.lifecycle import stop_scheduler
+from personalcontext.ingest.deletion.confirm.tokens import ConfirmationTokens
 from personalcontext.jobs.maintenance import PeriodicMaintenance
 from personalcontext.jobs.scheduler import Scheduler
 from personalcontext.network.listener.fail_closed import failure_callback
@@ -76,6 +77,7 @@ def create_app(database_path: Path, web_root: Path | None = None, *, demo: bool 
     app.state.private_tls_dir = database_path.parent / "tls"
     app.state.deletion_root = deletion_root or database_path.parent / "deletion"
     app.state.ingest_classifier = None  # No production classifier or collector is registered.
+    app.state.deletion_confirmations = ConfirmationTokens()
     app.state.ingest_admission = threading.BoundedSemaphore(16)
     app.state.windows_session_guard = current_session_unlocked  # Available to a future adapter; never called on startup.
     app.state.windows_desktop_guard = input_desktop_is_default  # Dormant additional prerequisite, not capture authorization.

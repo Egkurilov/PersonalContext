@@ -1,4 +1,4 @@
-"""Owner deletion previews contain counts only and never mutate synthetic data."""
+"""Owner deletion previews contain counts and an opaque token, never event data."""
 
 import hashlib
 import sys
@@ -37,14 +37,20 @@ class DeletionPreviewHttpTests(unittest.TestCase):
         self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, insert))
         response = self.preview(event_id)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"scope": "event", "events": 1, "contents": 1, "jobs": 1})
+        value = response.json()
+        self.assertEqual({k: v for k, v in value.items() if k != "confirmation_token"},
+                         {"scope": "event", "events": 1, "contents": 1, "jobs": 1})
+        self.assertEqual(len(value["confirmation_token"]), 43)
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertNotIn(event_id, response.text)
         self.assertNotIn(body, response.text)
-        self.assertEqual(self.preview(event_id, "content").json(), {"scope": "content", "events": 0, "contents": 1, "jobs": 0})
-        self.assertEqual(self.preview(str(uuid.uuid4())).json(), {"scope": "event", "events": 0, "contents": 0, "jobs": 0})
+        content = self.preview(event_id, "content").json()
+        self.assertEqual({k: v for k, v in content.items() if k != "confirmation_token"},
+                         {"scope": "content", "events": 0, "contents": 1, "jobs": 0})
+        self.assertEqual(len(content["confirmation_token"]), 43)
+        self.assertEqual(self.preview(str(uuid.uuid4())).json(), {"scope": "event", "events": 0, "contents": 0, "jobs": 0, "confirmation_token": None})
         self.assertFalse(self.client.app.state.capture_latch.is_paused())
-        self.assertEqual(self.preview(event_id).json(), response.json())
+        self.assertNotEqual(self.preview(event_id).json()["confirmation_token"], value["confirmation_token"])
         counts = self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, lambda db: tuple(
             db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in ("events", "contents", "jobs"))))
         self.assertEqual(counts, (1, 1, 1))
