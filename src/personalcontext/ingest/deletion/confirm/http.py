@@ -14,6 +14,7 @@ from personalcontext.auth.http_routes import check_origin, error
 from personalcontext.ingest.deletion.content_quiesced import delete_content_quiesced
 from personalcontext.ingest.deletion.preview.snapshot import Scope, snapshot
 from personalcontext.ingest.deletion.quiesced import delete_quiesced
+from personalcontext.privacy.runtime.read_guard import read_epoch
 
 router = APIRouter(prefix="/api/v1/privacy")
 
@@ -37,10 +38,17 @@ def _input(value: object) -> tuple[str, Scope, dict[str, int]] | None:
 async def _execute(request: Request, event_id: str, scope: Scope, counts: dict[str, int], token: object, csrf: object) -> int:
     app, scheduler = request.app, request.app.state.scheduler
     try:
-        current = await scheduler.writer.submit_rejectable(partial(snapshot, token=token, csrf=csrf, event_id=event_id, scope=scope))
+        latch = app.state.capture_latch
+        epoch = read_epoch(latch)
+        if epoch is None:
+            return 503
+        current = await scheduler.writer.submit_rejectable(partial(snapshot, token=token, csrf=csrf, event_id=event_id,
+                                                                   scope=scope, latch=latch, epoch=epoch))
         if current is None:
             return 403
-        if current != {"scope": scope, **counts} or (scope == "event" and (counts["events"], counts["jobs"]) != (1, 1)) \
+        if not current.current(latch):
+            return 503
+        if current.value != {"scope": scope, **counts} or (scope == "event" and (counts["events"], counts["jobs"]) != (1, 1)) \
                 or (scope == "content" and counts != {"events": 0, "contents": 1, "jobs": 0}):
             return 409
         args = {"root": app.state.deletion_root, "token": token, "csrf": csrf, "event_id": event_id}
@@ -49,7 +57,7 @@ async def _execute(request: Request, event_id: str, scope: Scope, counts: dict[s
         else:
             deleted = await delete_content_quiesced(scheduler, app.state.capture_latch, **args)
         return 204 if deleted else 503
-    except (sqlite3.Error, RuntimeError, ValueError, OSError):
+    except (sqlite3.Error, RuntimeError, ValueError, OSError, OverflowError):
         return 503
 
 

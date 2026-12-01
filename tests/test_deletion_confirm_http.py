@@ -95,4 +95,8 @@ class DeleteConfirmHttpTests(unittest.TestCase):
             self.assertEqual(self.confirm(event_id, preview).status_code, 503)
         self.assertEqual(len(load_store(self.client.app.state.deletion_root)[0]), 0)
         self.assertTrue(self.client.app.state.capture_latch.is_paused())
-        self.assertEqual(self.preview(event_id, "event"), preview | {"contents": 1})
+        response = self.client.post(PREVIEW, json={"event_id": event_id, "scope": "event"}, headers=self.owner_headers)
+        self.assertEqual(response.status_code, 503)
+        count = self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit,
+            lambda db: db.execute("SELECT count(*) FROM contents WHERE event_id=?", (event_id,)).fetchone()[0]))
+        self.assertEqual(count, 1)
