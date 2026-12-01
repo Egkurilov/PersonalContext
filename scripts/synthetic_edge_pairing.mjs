@@ -43,6 +43,8 @@ try {
     if (!await wait('Подключено на время сеанса браузера.')) return 'pair_failed';
     document.getElementById('heartbeat').click();
     if (!await wait('Связь подтверждена.')) return 'heartbeat_failed';
+    document.getElementById('configuration').click();
+    if (!await wait('На момент проверки сервер сообщает: сбор выключен.')) return 'configuration_failed';
     return 'PASS';
   })()`;
   const evaluate = async (value) => {
@@ -81,6 +83,11 @@ try {
     for (let i=0;i<200;i++) { if (status.textContent.includes('Связь не подтверждена.')) return 'PASS';
       if (status.textContent === 'Связь подтверждена.') return 'unexpected_success'; await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
   if (await evaluate(denied) !== "PASS") throw new Error("Synthetic revoked heartbeat was not denied");
+  const deniedConfig = `(async () => { const status = document.getElementById('status'); status.textContent = '';
+    document.getElementById('configuration').click();
+    for (let i=0;i<200;i++) { if (status.textContent.includes('Не удалось подтвердить настройки сбора.')) return 'PASS';
+      if (status.textContent.includes('сервер сообщает: сбор выключен')) return 'unexpected_success'; await new Promise(r=>setTimeout(r,100)); } return 'timeout'; })()`;
+  if (await evaluate(deniedConfig) !== "PASS") throw new Error("Synthetic revoked config was not denied");
   const forget = `(async () => { const status = document.getElementById('status'); status.textContent = '';
     document.getElementById('disconnect').click();
     for (let i=0;i<200;i++) { if (status.textContent === 'Подключение забыто на этом браузере; доступ на сервере не отозван.') return 'PASS';

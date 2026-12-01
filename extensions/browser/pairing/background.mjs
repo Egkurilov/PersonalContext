@@ -12,6 +12,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   let operation;
   if (message.action === "enroll" && keys === "action,code") operation = pairing.enroll(message.code);
   else if (message.action === "heartbeat" && keys === "action") operation = pairing.heartbeat();
+  else if (message.action === "configuration" && keys === "action") operation = pairing.configuration();
   else if (message.action === "disconnect" && keys === "action") operation = pairing.disconnect();
   else return false;
   void operation.then((ok) => reply({ ok: ok === true }), () => reply({ ok: false }));

@@ -49,7 +49,7 @@ def main() -> None:
                 login = client.post("/api/v1/auth/login", json={"password": candidate})
                 login.raise_for_status()
                 issued = client.post("/api/v1/devices/pairing-codes/extension", headers={"X-CSRF-Token": login.json()["csrf"]},
-                                     json={"origin": EXTENSION, "scopes": "heartbeat"})
+                                     json={"origin": EXTENSION, "scopes": "heartbeat,config"})
                 issued.raise_for_status()
                 result = subprocess.run(["node", "scripts/synthetic_extension_pairing.mjs"], input=issued.json()["code"],
                                         text=True, capture_output=True, timeout=30, check=False,

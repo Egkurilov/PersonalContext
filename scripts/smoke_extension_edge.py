@@ -76,7 +76,7 @@ def main() -> None:
                     login = client.post("/api/v1/auth/login", json={"password": candidate})
                     login.raise_for_status()
                     issued = client.post("/api/v1/devices/pairing-codes/extension", headers={"X-CSRF-Token": login.json()["csrf"]},
-                                         json={"origin": "chrome-extension://" + extension_id, "scopes": "heartbeat"})
+                                         json={"origin": "chrome-extension://" + extension_id, "scopes": "heartbeat,config"})
                     issued.raise_for_status()
                     test = {"executable": str(EDGE), "extension": str(extension), "profile": str(root / "profile"),
                             "extensionId": extension_id, "code": issued.json()["code"]}

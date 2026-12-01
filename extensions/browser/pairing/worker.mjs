@@ -1,4 +1,5 @@
 /** Owner-triggered pairing only; no activity collector is registered. */
+import { disabledConfiguration } from "./config.mjs";
 const base = "http://127.0.0.1:17890";
 const secret = /^[A-Za-z0-9_-]{43}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -63,6 +64,15 @@ export function createPairing(session, fetcher) {
       const response = await post("/api/v1/device/heartbeat", { device_id: credential.device_id }, credential.token);
       try { await response.body?.cancel(); } catch { /* discard stream errors */ }
       return response.status === 204;
+    }),
+    configuration: () => run(async () => {
+      const { credential } = await session.get("credential");
+      if (!validCredential(credential)) return false;
+      const response = await fetcher(base + "/api/v1/device/config", { method: "POST", cache: "no-store", credentials: "omit",
+        redirect: "error", signal: AbortSignal.timeout(10_000),
+        headers: { Authorization: `Bearer ${credential.token}`, "X-Device-Id": credential.device_id,
+          "Content-Type": "application/json" }, body: "{}" });
+      return disabledConfiguration(await boundedJson(response));
     }),
     disconnect: () => run(async () => { await session.remove("credential"); return true; }),
   };

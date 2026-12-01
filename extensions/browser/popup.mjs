@@ -36,6 +36,10 @@ document.getElementById("pair").addEventListener("submit", (event) => {
 document.getElementById("heartbeat").addEventListener("click", () => {
   void perform({ action: "heartbeat" }, "Связь подтверждена.", "Связь не подтверждена. Проверьте приложение и права устройства.");
 });
+document.getElementById("configuration").addEventListener("click", () => {
+  void perform({ action: "configuration" }, "На момент проверки сервер сообщает: сбор выключен.",
+    "Не удалось подтвердить настройки сбора. Проверьте приложение и права устройства.");
+});
 document.getElementById("disconnect").addEventListener("click", () => {
   void perform({ action: "disconnect" }, "Подключение забыто на этом браузере; доступ на сервере не отозван.", "Не удалось забыть подключение.");
 });

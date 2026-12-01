@@ -23,7 +23,8 @@ def run_edge(test: dict[str, str], client: httpx.Client, csrf: str) -> None:
         while not (profile / "synthetic-ready").is_file() and process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
         if not (profile / "synthetic-ready").is_file():
-            raise RuntimeError("Synthetic Edge did not reach revocation")
+            details = process.stderr.read()[-500:] if process.poll() is not None and process.stderr is not None else "timeout"
+            raise RuntimeError("Synthetic Edge did not reach revocation: " + details)
         response = client.get("/api/v1/devices")
         response.raise_for_status()
         devices: Any = response.json().get("devices")

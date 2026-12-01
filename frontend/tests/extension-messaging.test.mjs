@@ -9,8 +9,10 @@ test("worker accepts only its popup and never returns the bearer", async () => {
     setAccessLevel: async () => {}, get: async () => state, set: async (value) => { state = value; }, remove: async () => {},
   } } };
   const original = globalThis.fetch;
-  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ device_id: id, token }),
-    { status: 200, headers: { "Content-Type": "application/json" } }); };
+  globalThis.fetch = async (url) => { calls++; const body = url.endsWith("/config")
+    ? { policy_version: 1, expires_at: 1700000000, paused: true, collection_enabled: false, sources: [] }
+    : { device_id: id, token };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }); };
   try {
     await import("../../extensions/browser/pairing/background.mjs");
     const request = { action: "enroll", code: "c".repeat(43) };
@@ -25,7 +27,10 @@ test("worker accepts only its popup and never returns the bearer", async () => {
     });
     assert.deepEqual(result, { ok: true });
     assert.deepEqual(await state(), { state: "paired" });
+    const config = await new Promise((resolve) => handler({ action: "configuration" }, sender, resolve));
+    assert.deepEqual(config, { ok: true });
     assert.equal(JSON.stringify(result).includes(token), false);
-    assert.equal(calls, 1);
+    assert.equal(JSON.stringify(config).includes(token), false);
+    assert.equal(calls, 2);
   } finally { globalThis.fetch = original; delete globalThis.chrome; }
 });
