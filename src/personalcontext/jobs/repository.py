@@ -1,3 +1,4 @@
+import math
 import sqlite3
 import time
 import uuid
@@ -39,9 +40,12 @@ def claim(connection: sqlite3.Connection, kinds: tuple[str, ...], lease_seconds:
             if changed != 1:
                 raise RuntimeError("Job claim changed during transaction")
             continue
+        claimed_at = time.time()
+        if not math.isfinite(now) or not math.isfinite(claimed_at) or claimed_at < now:
+            raise RuntimeError("Job claim clock unavailable")
         token = uuid.uuid4().hex
         changed = connection.execute("UPDATE jobs SET status='running',attempts=?,lease_until=?,lease_token=?" + guard,
-                                     (attempts + 1, now + lease_seconds, token, *previous)).rowcount
+                                     (attempts + 1, claimed_at + lease_seconds, token, *previous)).rowcount
         if changed != 1:
             raise RuntimeError("Job claim changed during transaction")
         return key, kind, attempts + 1, token

@@ -12,6 +12,37 @@ from personalcontext.storage.initialize import initialize_database
 
 
 class ClaimBacklogTests(unittest.TestCase):
+    def test_lease_starts_when_the_candidate_is_claimed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "jobs.db"
+            initialize_database(path)
+            with closing(sqlite3.connect(path)) as connection:
+                repository.enqueue(connection, "fixture", "ready")
+                connection.commit()
+                with patch.object(repository.time, "time", side_effect=[100, 200]):
+                    job = repository.claim(connection, ("fixture",), 60)
+                connection.commit()
+                self.assertEqual(job[0], "ready")
+                self.assertEqual(connection.execute("SELECT lease_until FROM jobs").fetchone(), (260,))
+                with patch.object(repository.time, "time", return_value=201):
+                    repository.finish(connection, "ready", job[3], 1, True)
+                connection.commit()
+                self.assertEqual(connection.execute("SELECT status FROM jobs").fetchone(), ("done",))
+
+    def test_clock_rollback_during_claim_fails_without_leasing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "jobs.db"
+            initialize_database(path)
+            with closing(sqlite3.connect(path)) as connection:
+                repository.enqueue(connection, "fixture", "ready")
+                connection.commit()
+                with (patch.object(repository.time, "time", side_effect=[100, 99]),
+                      self.assertRaisesRegex(RuntimeError, "clock unavailable")):
+                    repository.claim(connection, ("fixture",), 60)
+                connection.rollback()
+                self.assertEqual(connection.execute("SELECT status,attempts,lease_until FROM jobs").fetchone(),
+                                 ("pending", 0, None))
+
     def test_due_exhausted_jobs_are_failed_before_claiming_next(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "jobs.db"
