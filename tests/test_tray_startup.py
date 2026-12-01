@@ -16,6 +16,7 @@ class TrayStartupTests(unittest.TestCase):
             with (patch.dict(os.environ, {"LOCALAPPDATA": directory}),
                   patch("sys.argv", ["personalcontext"]),
                   patch("sys._MEIPASS", directory, create=True),
+                  patch("personalcontext.__main__.show_status") as status,
                   patch("personalcontext.__main__.pystray.Icon") as icon):
                 instance = icon.return_value
                 instance.visible = False
@@ -23,6 +24,9 @@ class TrayStartupTests(unittest.TestCase):
                 def run(*, setup):
                     setup(instance)
                     self.assertTrue(instance.visible)
+                    menu = icon.call_args.kwargs["menu"]
+                    next(item for item in menu.items if item.text == "Состояние")(instance)
+                    status.assert_called_once()
 
                 instance.run.side_effect = run
                 self.assertEqual(main(), 0)

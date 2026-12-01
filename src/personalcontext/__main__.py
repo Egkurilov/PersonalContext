@@ -20,6 +20,7 @@ from personalcontext.windows.lifecycle import request_shutdown
 from personalcontext.windows.pairing_window import PairingWindow
 from personalcontext.windows.pause_capture import PauseCapture
 from personalcontext.windows.setup_owner import OwnerSetupWindow
+from personalcontext.windows.tray_status import show_status
 
 
 def main() -> int:
@@ -80,6 +81,7 @@ def main() -> int:
             pystray.MenuItem("Открыть", lambda: webbrowser.open("http://127.0.0.1:17890/"), default=True),
             pystray.MenuItem("Настроить владельца", lambda: owner_setup.open()),
             pystray.MenuItem("Сопрячь устройство", lambda: pairing.open()),
+            pystray.MenuItem("Состояние", lambda: show_status(app)),
             pystray.MenuItem("Приостановить сбор", lambda: pause_capture.open()),
             pystray.MenuItem("Выход", lambda icon: icon.stop()),
         ))
