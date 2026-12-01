@@ -32,6 +32,7 @@ jobs:
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/pending.ts
       - run: npm test --prefix frontend
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/delivery.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module esnext --moduleResolution bundler extensions/browser/core/queue/retry.ts
       - run: npm run build --prefix frontend
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_fresh_clone.py

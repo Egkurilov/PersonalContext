@@ -5,19 +5,8 @@ import { applyOutcome } from "./ack.ts";
 import { claimDelivery, releaseUnsent } from "./claim.ts";
 import { prepareBatch } from "./deliveryBatch.ts";
 import { snapshot } from "./storage.ts";
-import type { QueueOptions } from "./storage.ts";
-
-const active = new Set<string>();
-const blocked = new Set<string>();
-const devicePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
-type Options = {
-  epoch: string; device: string; token: string; signal: AbortSignal;
-  allowed: (signal: AbortSignal) => Promise<boolean>; limits: QueueOptions;
-  clock: () => number; maxAttempts?: number;
-};
-type Delivery = { kind: "empty" } | { kind: "applied"; confirmed: number; permanent: number;
-  unconfirmed: number; conflicts: number; rejectedTotal: number };
+import { active, blocked, devicePattern, tokenPattern } from "./runtime.ts";
+import type { Delivery, Options } from "./runtime.ts";
 
 export async function deliverQueue(db: IDBDatabase, options: Options): Promise<Delivery> {
   let name = "", dispatched = false, owned = false, claim: string | undefined;
@@ -39,9 +28,9 @@ export async function deliverQueue(db: IDBDatabase, options: Options): Promise<D
     if (signal.aborted) throw new Error();
     dispatched = true;
     const response = await sendIngestBatchWithRetry(options.device, options.token, batch.events,
-      { signal, allowed: options.allowed, target: "extension-loopback", maxAttempts: options.maxAttempts });
+      { signal, allowed: options.allowed, target: "extension-loopback", maxAttempts: 1 });
     if (!await permitted(options.allowed, signal) || signal.aborted) throw new Error();
-    const result = await applyOutcome(db, batch.selected, response, options.clock(), options.limits, options.epoch, claim);
+    const result = await applyOutcome(db, batch.selected, response, options.clock(), options.limits, options.epoch, claim, true);
     if (result.unconfirmed || result.conflicts) blocked.add(name);
     return { kind: "applied", ...result };
   } catch {

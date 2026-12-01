@@ -1,6 +1,6 @@
 import type { QueueItem } from "./storageScan.ts";
 
-export type RefState = "unknown" | "unconfirmed" | "conflict";
+export type RefState = "unknown" | "unconfirmed" | "retryable" | "retrying" | "conflict";
 export type DeliveryRef = { id: string; generation: string; hash: string; state: RefState };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -16,7 +16,8 @@ export function validRefs(value: unknown): value is DeliveryRef[] {
       || typeof ref.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(ref.id) || ids.has(ref.id)
       || typeof ref.generation !== "string" || !uuid.test(ref.generation)
       || typeof ref.hash !== "string" || !/^[0-9a-f]{64}$/.test(ref.hash)
-      || !(ref.state === "unknown" || ref.state === "unconfirmed" || ref.state === "conflict")) return false;
+      || !(ref.state === "unknown" || ref.state === "unconfirmed" || ref.state === "retryable"
+        || ref.state === "retrying" || ref.state === "conflict")) return false;
     ids.add(ref.id);
   }
   return true;

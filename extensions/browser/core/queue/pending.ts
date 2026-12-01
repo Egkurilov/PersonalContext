@@ -2,13 +2,14 @@
 import { requestResult } from "./storageDb.ts";
 import { matchBatch, requireUnexpired } from "./match.ts";
 import { equalRefs, makeRefs } from "./refs.ts";
+import type { RefState } from "./refs.ts";
 import { requireEpoch, transaction } from "./storage.ts";
 import type { QueueOptions } from "./storage.ts";
 import { validItem } from "./storageScan.ts";
 import type { QueueItem } from "./storageScan.ts";
 
 export async function pendingBatch(db: IDBDatabase, now: number, options: QueueOptions, epoch: string, clock: () => number): Promise<{
-  claim: string; items: QueueItem[]; states: ("unknown" | "unconfirmed" | "conflict")[];
+  claim: string; items: QueueItem[]; states: RefState[];
 }> {
   const found = await transaction(db, now, options, async (store, meta) => {
     requireEpoch(meta, epoch);

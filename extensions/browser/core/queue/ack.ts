@@ -8,7 +8,7 @@ import type { QueueOptions } from "./storage.ts";
 import type { QueueItem } from "./storageScan.ts";
 
 export async function applyOutcome(db: IDBDatabase, sent: QueueItem[], response: unknown, now: number,
-  options: QueueOptions, epoch: string, claim: string): Promise<{ confirmed: number; permanent: number; unconfirmed: number;
+  options: QueueOptions, epoch: string, claim: string, singleAttempt = false): Promise<{ confirmed: number; permanent: number; unconfirmed: number;
     conflicts: number; rejectedTotal: number }> {
   const checked = await transaction(db, now, options, async (store, meta) => {
     requireEpoch(meta, epoch);
@@ -33,7 +33,7 @@ export async function applyOutcome(db: IDBDatabase, sent: QueueItem[], response:
     } else {
       const unconfirmed = new Set(outcome.unconfirmed), conflicts = new Set(outcome.conflicts);
       meta.deliveryRefs = checked.refs.flatMap<DeliveryRef>((ref, index) => unconfirmed.has(index)
-        ? [{ ...ref, state: "unconfirmed" as const }]
+        ? [{ ...ref, state: singleAttempt ? "retryable" as const : "unconfirmed" as const }]
         : conflicts.has(index) ? [{ ...ref, state: "conflict" as const }] : []);
     }
     return { confirmed: outcome.confirmed.length, permanent: outcome.permanent.length,
