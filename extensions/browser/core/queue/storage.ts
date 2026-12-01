@@ -1,0 +1,80 @@
+/** Dormant storage only. Caller must independently authorize and sanitize metadata. */
+import { requestResult, transactionDone, visit } from "./storageDb.ts";
+import { byteSize, clean, MAX_ITEM_BYTES, validItem } from "./storageScan.ts";
+import type { QueueItem } from "./storageScan.ts";
+
+const MAX_BYTES = 100 * 1024 * 1024;
+const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+export type QueueOptions = { maxBytes: number; maxAgeMs: number };
+type Meta = { last: number; expired: number; overflow: number };
+
+function validOptions(now: number, options: QueueOptions): boolean {
+  return Number.isSafeInteger(now) && now >= 0 && !!options
+    && Number.isSafeInteger(options.maxBytes) && options.maxBytes > 0 && options.maxBytes <= MAX_BYTES
+    && Number.isSafeInteger(options.maxAgeMs) && options.maxAgeMs > 0 && options.maxAgeMs <= MAX_AGE;
+}
+
+async function transaction<T>(db: IDBDatabase, now: number, options: QueueOptions,
+  operation: (store: IDBObjectStore, meta: Meta) => Promise<T>): Promise<T> {
+  if (!validOptions(now, options)) throw new Error("Queue unavailable");
+  const tx = db.transaction(["items", "meta"], "readwrite");
+  const done = transactionDone(tx);
+  void done.catch(() => {});
+  try {
+    const metaStore = tx.objectStore("meta");
+    const old: unknown = await requestResult(metaStore.get("state"));
+    const meta: Meta = old === undefined ? { last: now, expired: 0, overflow: 0 } : old as Meta;
+    if (!meta || !Number.isSafeInteger(meta.last) || meta.last > now || meta.last < 0
+      || !Number.isSafeInteger(meta.expired) || meta.expired < 0
+      || !Number.isSafeInteger(meta.overflow) || meta.overflow < 0) throw new Error();
+    const result = await operation(tx.objectStore("items"), meta);
+    if (!Number.isSafeInteger(meta.expired) || !Number.isSafeInteger(meta.overflow)) throw new Error();
+    meta.last = now;
+    metaStore.put(meta, "state");
+    await done;
+    return result;
+  } catch {
+    try { tx.abort(); } catch { /* It may already have aborted. */ }
+    await done.catch(() => {});
+    throw new Error("Queue unavailable");
+  }
+}
+
+export async function enqueue(db: IDBDatabase, input: { id: string; payload: string }, now: number,
+  options: QueueOptions): Promise<{ status: "added" | "duplicate" | "conflict"; overflow: number }> {
+  const item: QueueItem = { id: input?.id, payload: input?.payload, created: now };
+  if (!validItem(item) || byteSize(item) > MAX_ITEM_BYTES || !validOptions(now, options)
+    || byteSize(item) > options.maxBytes) throw new Error("Queue unavailable");
+  return transaction(db, now, options, async (store, meta) => {
+    const before = await clean(store, now, options.maxAgeMs, options.maxBytes, 0);
+    meta.expired += before.expired;
+    meta.overflow += before.overflow;
+    const existing: unknown = await requestResult(store.get(item.id));
+    if (existing !== undefined) {
+      if (!validItem(existing)) throw new Error();
+      return { status: existing.payload === item.payload ? "duplicate" : "conflict", overflow: before.overflow };
+    }
+    const extra = await clean(store, now, options.maxAgeMs, options.maxBytes, byteSize(item));
+    meta.expired += extra.expired;
+    meta.overflow += extra.overflow;
+    store.add(item);
+    return { status: "added", overflow: before.overflow + extra.overflow };
+  });
+}
+
+export async function snapshot(db: IDBDatabase, now: number, options: QueueOptions): Promise<{
+  items: QueueItem[]; expired: number; expiredTotal: number; overflowTotal: number;
+}> {
+  return transaction(db, now, options, async (store, meta) => {
+    const removed = await clean(store, now, options.maxAgeMs, options.maxBytes, 0);
+    meta.expired += removed.expired;
+    meta.overflow += removed.overflow;
+    const items: QueueItem[] = [];
+    await visit(store, (cursor) => {
+      const item: unknown = cursor.value;
+      if (!validItem(item)) throw new Error();
+      if (items.length < 100) items.push(item);
+    });
+    return { items, expired: removed.expired, expiredTotal: meta.expired, overflowTotal: meta.overflow };
+  });
+}

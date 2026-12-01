@@ -26,6 +26,7 @@ jobs:
       - run: node --test extensions/browser/core/queue/outcome.test.mjs
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/transition.ts
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/outcome.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/storage.ts
       - run: npm test --prefix frontend
       - run: npm run build --prefix frontend
       - if: runner.os == 'Windows'
