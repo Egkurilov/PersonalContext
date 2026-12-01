@@ -3,19 +3,19 @@
 import asyncio
 import sqlite3
 import time
+from functools import partial
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from personalcontext.auth.http_input import read_json
 from personalcontext.auth.http_routes import check_origin, error
-from personalcontext.auth.owner_sessions import session_active
-from personalcontext.privacy.capture_policy import CapturePolicy
 from personalcontext.privacy.owner_http.pause_auth import authorize_pause
 from personalcontext.privacy.owner_http.response import failure, policy_response
 from personalcontext.privacy.policy_input import parse_policy
 from personalcontext.privacy.policy_pause import pause_policy
-from personalcontext.privacy.policy_store import PolicyResult, load_policy, save_policy
+from personalcontext.privacy.policy_status import policy_snapshot
+from personalcontext.privacy.policy_store import PolicyResult, save_policy
 
 router = APIRouter(prefix="/api/v1/privacy")
 
@@ -24,13 +24,8 @@ router = APIRouter(prefix="/api/v1/privacy")
 async def get_policy(request: Request) -> Response:
     token = request.cookies.get("pc_session")
 
-    def read(connection: sqlite3.Connection) -> tuple[bool, CapturePolicy | None]:
-        if not session_active(connection, token, int(time.time())):
-            return False, None
-        return True, load_policy(connection)
-
     try:
-        active, policy = await request.app.state.scheduler.writer.submit_rejectable(read)
+        active, policy = await request.app.state.scheduler.writer.submit_rejectable(partial(policy_snapshot, token=token))
     except (sqlite3.Error, RuntimeError):
         return error(503, "unavailable")
     if not active:

@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import test_policy_http as fixture
 
+from personalcontext.privacy.policy_status import policy_snapshot
+
 
 class PolicyStatusOverloadTests(unittest.TestCase):
     setUp = fixture.PolicyHttpTests.setUp
@@ -22,7 +24,7 @@ class PolicyStatusOverloadTests(unittest.TestCase):
 
         def overload_only_status(item):
             operation, _future = item
-            if getattr(operation, "__name__", "") == "read":
+            if getattr(operation, "func", None) is policy_snapshot:
                 raise queue.Full
             return original(item)
 
@@ -40,7 +42,7 @@ class PolicyStatusOverloadTests(unittest.TestCase):
         self.assertEqual(self.client.patch("/api/v1/privacy/policy", json=self.draft, headers=self.headers).status_code, 200)
         latch = self.client.app.state.capture_latch
         self.assertFalse(latch.is_paused())
-        with patch("personalcontext.privacy.http_routes.load_policy", side_effect=sqlite3.OperationalError("synthetic")):
+        with patch("personalcontext.privacy.policy_status.load_policy", side_effect=sqlite3.OperationalError("synthetic")):
             response = self.client.get("/api/v1/privacy/policy")
         self.assertEqual(response.status_code, 503)
         self.assertTrue(latch.is_paused())

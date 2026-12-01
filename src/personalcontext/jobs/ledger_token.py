@@ -93,17 +93,19 @@ def run_tracked[T](connection: sqlite3.Connection, operation: Callable[[sqlite3.
         status_authorization,
         status_completion,
     )
+    from personalcontext.privacy.policy_status import policy_snapshot
 
     tracked = _connection(connection)
     tracked.token_allowed = operation is capture_token
     function = operation.func if type(operation) is partial else None
     is_commit = function is commit_snapshot
     is_status = (function is status_authorization or function is status_completion
-                 or function is authorize_capacity or function is retention_snapshot)
+                 or function is authorize_capacity or function is retention_snapshot or function is policy_snapshot)
     if not tracked.token_allowed and not is_commit and not is_status and function is not token_unchanged:
         tracked.ledger_epoch += 1
     if is_status:
-        authorizer = tracked._retention_status_only if function is retention_snapshot else tracked._status_only
+        authorizer = (tracked._retention_status_only if function is retention_snapshot or function is policy_snapshot
+                      else tracked._status_only)
         sqlite3.Connection.set_authorizer(tracked, authorizer)
     try:
         return operation(connection)
