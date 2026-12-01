@@ -15,12 +15,12 @@ from PIL import Image, ImageDraw
 
 from personalcontext.app import create_app
 from personalcontext.network.loopback.config import loopback_server_config
+from personalcontext.windows import startup_resources
 from personalcontext.windows.instance_lock import acquire_instance
 from personalcontext.windows.lifecycle import request_shutdown
 from personalcontext.windows.pairing_window import PairingWindow
 from personalcontext.windows.pause_capture import PauseCapture
 from personalcontext.windows.setup_owner import OwnerSetupWindow
-from personalcontext.windows.startup_resources import close_startup_resources
 from personalcontext.windows.tray_status import show_status
 
 
@@ -58,7 +58,7 @@ def main() -> int:
     server: uvicorn.Server | None = None
     thread: threading.Thread | None = None
     try:
-        stop_event = win32event.CreateEvent(None, True, False, name + "-stop")
+        stop_event = startup_resources.create_stop_event(name)
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 17890))
         listener.listen(128)
@@ -105,13 +105,13 @@ def main() -> int:
                 watcher.join(timeout=5)
         return 0
     except OSError:
-        win32api.MessageBox(0, "Не удалось открыть локальный порт или каталог данных.", "PersonalContext", win32con.MB_ICONERROR)
+        win32api.MessageBox(0, "Не удалось запустить PersonalContext. Проверьте ресурсы приложения.", "PersonalContext", win32con.MB_ICONERROR)
         return 1
     finally:
         if server is not None and thread is not None and thread.ident is not None:
             server.should_exit = True
             thread.join()
-        close_startup_resources(listener, stop_event, lock)
+        startup_resources.close_startup_resources(listener, stop_event, lock)
 
 
 if __name__ == "__main__":

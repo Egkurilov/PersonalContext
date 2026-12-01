@@ -18,13 +18,15 @@ class TrayResourceFailureTests(unittest.TestCase):
         from personalcontext.windows.instance_lock import acquire_instance
         from personalcontext.windows.lifecycle import mutex_name
 
-        for target in ("win32event.CreateEvent", "socket.socket"):
+        failures = (("win32event.CreateEvent", pywintypes.error(5, "CreateEvent", "synthetic")),
+                    ("socket.socket", OSError("synthetic")))
+        for target, failure in failures:
             with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
                 data_dir = Path(directory) / "PersonalContext" / "data"
                 with (patch.dict(os.environ, {"LOCALAPPDATA": directory}),
                       patch("sys.argv", ["personalcontext"]),
                       patch("personalcontext.__main__.win32api.MessageBox"),
-                      patch("personalcontext.__main__." + target, side_effect=OSError("synthetic"))):
+                      patch("personalcontext.__main__." + target, side_effect=failure)):
                     self.assertEqual(main(), 1)
                 lock = acquire_instance(data_dir)
                 self.assertIsNotNone(lock)
