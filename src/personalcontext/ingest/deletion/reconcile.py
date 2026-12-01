@@ -13,6 +13,15 @@ from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
 
 
+def _unsupported_work(connection: sqlite3.Connection) -> bool:
+    """Find unsupported jobs and unmatched keys without per-row index probes."""
+    if connection.execute("SELECT 1 FROM jobs WHERE idempotency_key IS NULL "
+                          "OR kind!='event.normalize.v1' LIMIT 1").fetchone():
+        return True
+    return connection.execute("SELECT idempotency_key COLLATE BINARY FROM jobs EXCEPT "
+                              "SELECT job_key COLLATE BINARY FROM events LIMIT 1").fetchone() is not None
+
+
 def reconcile_ledger(connection: sqlite3.Connection, *, root: Path, expected_generation: str | None = None) -> int:
     """Run on the single writer before capture or event-processing handlers start."""
     if connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
@@ -40,8 +49,7 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchall()
         if revision not in ([("0018",)], [("0019",)], [("0020",)], [("0021",)]) or not supported_tables(connection):
             raise ValueError("Deletion reconciliation unavailable")
-        if connection.execute("SELECT 1 FROM jobs j LEFT JOIN events e ON e.job_key=j.idempotency_key "
-                              "WHERE j.kind!='event.normalize.v1' OR e.job_key IS NULL LIMIT 1").fetchone():
+        if _unsupported_work(connection):
             raise ValueError("Deletion reconciliation unavailable")
         rows = connection.execute(
             "SELECT e.event_id,e.source_id,e.source_event_key,e.job_key,j.kind,j.status "
