@@ -87,6 +87,9 @@ def run_tracked[T](connection: sqlite3.Connection, operation: Callable[[sqlite3.
     from personalcontext.ingest.deletion.capacity_status.authorize import (
         authorize_capacity,
     )
+    from personalcontext.ingest.deletion.preview.snapshot import (
+        snapshot as deletion_preview,
+    )
     from personalcontext.ingest.deletion.provision import eligibility
     from personalcontext.ingest.deletion.retention_status import retention_snapshot
     from personalcontext.ingest.deletion.snapshot_commit import commit_snapshot
@@ -102,11 +105,11 @@ def run_tracked[T](connection: sqlite3.Connection, operation: Callable[[sqlite3.
     is_commit = function is commit_snapshot
     is_status = (function is status_authorization or function is status_completion
                  or function is authorize_capacity or function is retention_snapshot or function is policy_snapshot
-                 or function is eligibility.eligibility_snapshot)
+                 or function is eligibility.eligibility_snapshot or function is deletion_preview)
     if not tracked.token_allowed and not is_commit and not is_status and function is not token_unchanged:
         tracked.ledger_epoch += 1
     if is_status:
-        authorizer = (tracked._retention_status_only if function in (retention_snapshot, policy_snapshot, eligibility.eligibility_snapshot)
+        authorizer = (tracked._retention_status_only if function in (retention_snapshot, policy_snapshot, eligibility.eligibility_snapshot, deletion_preview)
                       else tracked._status_only)
         sqlite3.Connection.set_authorizer(tracked, authorizer)
     try:
