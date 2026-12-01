@@ -22,15 +22,28 @@ class DeletionMarker:
     integrity_mac: bytes = field(repr=False)
 
 
-def _identity_macs(key: object, event_id: object, source_id: object, source_key: object) -> tuple[bytes, bytes]:
-    """Compute validated lookup identities; these are not authenticated markers."""
+def _validate_identity(key: object, event_id: object, source_id: object, source_key: object) -> None:
+    """Validate each identity before matching an authenticated marker."""
     if (type(key) is not bytes or len(key) != 32 or not isinstance(event_id, str)
             or not isinstance(source_id, str) or _ID.fullmatch(event_id) is None or _ID.fullmatch(source_id) is None
             or not isinstance(source_key, str) or _KEY.fullmatch(source_key) is None
             or sanitize_text(source_key, 64, allow_multiline=False) != source_key):
         raise ValueError("Invalid deletion identity")
-    event = hmac.digest(key, _EVENT_DOMAIN + UUID(event_id).bytes, hashlib.sha256)
-    source = hmac.digest(key, _SOURCE_DOMAIN + UUID(source_id).bytes + source_key.encode("ascii"), hashlib.sha256)
+
+
+def _identity_parts(key: object, event_id: object, source_id: object, source_key: object) -> tuple[bytes, bytes, bytes]:
+    """Validate and encode each identity without computing a marker."""
+    _validate_identity(key, event_id, source_id, source_key)
+    assert isinstance(event_id, str) and isinstance(source_id, str) and isinstance(source_key, str)
+    return UUID(event_id).bytes, UUID(source_id).bytes, source_key.encode("ascii")
+
+
+def _identity_macs(key: object, event_id: object, source_id: object, source_key: object) -> tuple[bytes, bytes]:
+    """Compute validated lookup identities; these are not authenticated markers."""
+    event_id_bytes, source_id_bytes, source_key_bytes = _identity_parts(key, event_id, source_id, source_key)
+    assert isinstance(key, bytes)
+    event = hmac.digest(key, _EVENT_DOMAIN + event_id_bytes, hashlib.sha256)
+    source = hmac.digest(key, _SOURCE_DOMAIN + source_id_bytes + source_key_bytes, hashlib.sha256)
     return event, source
 
 

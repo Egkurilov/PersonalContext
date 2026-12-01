@@ -7,7 +7,7 @@ from pathlib import Path
 from personalcontext.audit.record import record_audit
 from personalcontext.ingest.deletion.content_reconcile import content_removals
 from personalcontext.ingest.deletion.key_vault import _open_key
-from personalcontext.ingest.deletion.marker import _identity_macs
+from personalcontext.ingest.deletion.marker import _identity_macs, _validate_identity
 from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
@@ -52,6 +52,9 @@ def _reconcile_locked(connection: sqlite3.Connection, *, root: Path, expected_ge
             if (not isinstance(event_id, str) or job_key != "event:" + event_id
                     or kind != "event.normalize.v1" or status not in ("pending", "running", "done", "failed")):
                 raise ValueError("Deletion reconciliation unavailable")
+            if not markers and all(type(value) is str for value in (event_id, source_id, source_key)):
+                _validate_identity(key, event_id, source_id, source_key)
+                continue
             event_mac, source_mac = _identity_macs(key, event_id, source_id, source_key)
             if event_mac in event_macs or source_mac in source_macs:
                 if status == "running":
