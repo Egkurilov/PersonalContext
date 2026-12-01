@@ -23,8 +23,12 @@ UninstallDisplayIcon={app}\PersonalContext.exe
 [Files]
 Source: "..\dist\PersonalContext\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs notimestamp
 
+[Tasks]
+Name: "autostart"; Description: "Запускать PersonalContext при входе в Windows (сбор активности не включается)"; Flags: unchecked
+
 [Icons]
 Name: "{autoprograms}\PersonalContext"; Filename: "{app}\PersonalContext.exe"
+Name: "{userstartup}\PersonalContext"; Filename: "{app}\PersonalContext.exe"; Tasks: autostart
 
 [Code]
 #include "VersionGuard.iss"
