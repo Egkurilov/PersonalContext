@@ -8,7 +8,8 @@ type BrowserEvents = {
   permissions: { onRemoved: Event; contains: (query: { permissions: string[] }) => Promise<unknown> };
   runtime: { onSuspend: Event };
 };
-export type LifecycleFence = { snapshot: () => object | null; valid: (token: object | null) => boolean; dispose: () => void };
+export type LifecycleRevision = Readonly<{ signal: AbortSignal }>;
+export type LifecycleFence = { snapshot: () => LifecycleRevision | null; valid: (token: LifecycleRevision | null) => boolean; dispose: () => void };
 const starting = new WeakSet<object>(), active = new WeakSet<object>();
 
 /** Caller must provide trusted browser events and revocation-linked cancellation. */
@@ -19,13 +20,21 @@ export async function startLifecycleFence(browser: BrowserEvents, signal: AbortS
   let deadline: AbortSignal;
   try { deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)]); } catch { return null; }
   starting.add(browser);
-  let token: object | null = {}, live = true;
+  let controller = new AbortController(), live = true;
+  let token: LifecycleRevision | null = Object.freeze({ signal: controller.signal });
   const registered: Event[] = [];
-  const invalidate = (): void => { if (live) token = {}; };
+  const invalidate = (): void => {
+    if (!live) return;
+    const previous = controller;
+    controller = new AbortController();
+    token = Object.freeze({ signal: controller.signal });
+    previous.abort();
+  };
   const dispose = (): void => {
     if (!live) return;
     live = false;
     token = null;
+    controller.abort();
     signal.removeEventListener("abort", dispose);
     deadline.removeEventListener("abort", dispose);
     let failed = false;

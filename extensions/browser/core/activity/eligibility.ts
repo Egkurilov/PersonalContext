@@ -1,6 +1,6 @@
 /** Dormant snapshots only. No listener or permission request is registered. */
 import { permitted, untilStopped } from "../../../../frontend/src/ingestRetryWait.ts";
-import type { LifecycleFence } from "./lifecycle.ts";
+import type { LifecycleFence, LifecycleRevision } from "./lifecycle.ts";
 
 type BrowserApi = {
   permissions: { contains: (query: { permissions: string[] }) => Promise<unknown> };
@@ -8,7 +8,7 @@ type BrowserApi = {
   tabs: { query: (query: { active: true; windowId: number }) => Promise<unknown> };
   idle: { queryState: (seconds: number) => Promise<unknown> };
 };
-type Eligibility = { tabId: number; windowId: number; revision: object };
+type Eligibility = { tabId: number; windowId: number; revision: LifecycleRevision };
 type Sample = Omit<Eligibility, "revision">;
 const validId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
@@ -18,7 +18,7 @@ export function createEligibilityReader(browser: BrowserApi, fence: LifecycleFen
   let active = false;
   return async (signal, allowed) => {
     if (active || !(signal instanceof AbortSignal) || signal.aborted || typeof allowed !== "function") return null;
-    let revision: object | null;
+    let revision: LifecycleRevision | null;
     try { revision = fence?.snapshot() ?? null; if (!revision || !fence?.valid(revision)) return null; } catch { return null; }
     let deadline: AbortSignal;
     try { deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)]); } catch { return null; }

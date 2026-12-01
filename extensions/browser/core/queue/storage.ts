@@ -18,11 +18,14 @@ function validOptions(now: number, options: QueueOptions): boolean {
 }
 
 export async function transaction<T>(db: IDBDatabase, now: number, options: QueueOptions,
-  operation: (store: IDBObjectStore, meta: Meta) => Promise<T>): Promise<T> {
-  if (!validOptions(now, options)) throw new Error("Queue unavailable");
+  operation: (store: IDBObjectStore, meta: Meta) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!validOptions(now, options) || (signal !== undefined && (!(signal instanceof AbortSignal) || signal.aborted))) throw new Error("Queue unavailable");
   const tx = db.transaction(["items", "meta"], "readwrite");
   const done = transactionDone(tx);
   void done.catch(() => {});
+  const cancel = (): void => { try { tx.abort(); } catch { /* Commit may already have completed. */ } };
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
   try {
     const metaStore = tx.objectStore("meta");
     const old: unknown = await requestResult(metaStore.get("state"));
@@ -51,11 +54,13 @@ export async function transaction<T>(db: IDBDatabase, now: number, options: Queu
     try { tx.abort(); } catch { /* It may already have aborted. */ }
     await done.catch(() => {});
     throw new Error("Queue unavailable");
+  } finally {
+    signal?.removeEventListener("abort", cancel);
   }
 }
 
 export async function enqueue(db: IDBDatabase, input: { id: string; payload: string }, now: number,
-  options: QueueOptions, epoch: string): Promise<{ status: "added" | "duplicate" | "conflict"; overflow: number }> {
+  options: QueueOptions, epoch: string, signal?: AbortSignal): Promise<{ status: "added" | "duplicate" | "conflict"; overflow: number }> {
   return transaction(db, now, options, async (store, meta) => {
     requireEpoch(meta, epoch);
     const item: QueueItem = { id: input?.id, payload: input?.payload, created: now, generation: crypto.randomUUID() };
@@ -74,7 +79,7 @@ export async function enqueue(db: IDBDatabase, input: { id: string; payload: str
     meta.overflow += extra.overflow;
     store.add(item);
     return { status: "added", overflow: before.overflow + extra.overflow };
-  });
+  }, signal);
 }
 
 export function requireEpoch(meta: Meta, epoch: string): void {

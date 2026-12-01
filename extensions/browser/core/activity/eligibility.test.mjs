@@ -13,7 +13,7 @@ function fixture() {
     idle: { queryState: async (seconds) => { calls.push(["idle", seconds]); return state.idle; } },
   };
   const signal = new AbortController().signal;
-  const token = {}, fence = { snapshot: () => token, valid: (candidate) => candidate === token, dispose: () => {} };
+  const token = { signal: new AbortController().signal }, fence = { snapshot: () => token, valid: (candidate) => candidate === token, dispose: () => {} };
   return { state, browser, calls, signal, fence, allowed: async () => state.allowed };
 }
 

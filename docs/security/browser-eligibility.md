@@ -21,10 +21,15 @@ Cancellation logically closes the fence and attempts to remove every listener;
 registration errors also fail closed. If removal throws, this API object is
 blocked from re-registration in the worker. Only one fence per API object in a worker
 is allowed, and a pending browser permission call blocks another startup until
-it settles. A fresh worker has different opaque tokens. The caller must recheck
-the returned revision before using an observation and coordinate its eventual
-commit with authorization and cancellation; the fence itself cannot make an
-asynchronous storage commit atomic with browser events.
+it settles. A fresh worker has different opaque tokens. Each revision has an
+abort signal, fired synchronously when a tracked event invalidates it. The
+dormant `enqueueObserved` accepts already sanitized input only after another
+authorization check, then ties the revision and owner-cancellation signals to
+the IndexedDB transaction. An observed abort before commit rolls back item and
+metadata changes. Once commit completes, a later event does not remove the item;
+separate revocation and deletion controls are still required. The caller must
+bind owner cancellation to policy withdrawal and expiry and must sanitize input
+before calling; the wrapper does not establish either property by itself.
 
 A stalled browser call can outlive cancellation, so the reader refuses another
 call on that instance until the underlying call settles. This is not a global

@@ -22,7 +22,9 @@ test("each browser lifecycle event invalidates the opaque snapshot without readi
     const token = fence.snapshot(), payload = new Proxy({}, { get() { throw new Error("must not inspect event"); } });
     event.fire(payload);
     assert.equal(fence.valid(token), false);
+    assert.equal(token.signal.aborted, true);
     assert.ok(fence.valid(fence.snapshot()));
+    assert.equal(fence.snapshot().signal.aborted, false);
   }
   fence.dispose();
   assert.ok(f.events.every((item) => item.listeners.size === 0));
@@ -56,6 +58,7 @@ test("abort disposes a live fence and a new worker cannot validate its tokens", 
   const token = first.snapshot();
   f.controller.abort();
   assert.equal(first.valid(token), false);
+  assert.equal(token.signal.aborted, true);
   assert.ok(f.events.every((item) => item.listeners.size === 0));
   const other = fixture(), second = await startLifecycleFence(other.browser, other.controller.signal, other.allowed);
   assert.equal(second.valid(token), false);
