@@ -8,24 +8,26 @@ from fastapi.responses import JSONResponse, Response
 
 from personalcontext.devices.extension_origin import origin_approved, valid_origin
 
-_PATHS = {"/api/v1/devices/enroll": "POST", "/api/v1/device/heartbeat": "POST", "/api/v1/device/config": "GET",
-          "/api/v1/ingest/batch": "POST"}
+_PATHS = {"/api/v1/devices/enroll": ("POST",), "/api/v1/device/heartbeat": ("POST",),
+          "/api/v1/device/config": ("GET", "POST"), "/api/v1/ingest/batch": ("POST",)}
 _HEADERS = {"authorization", "content-type", "x-device-id"}
 
 
 async def extension_request(request: Request, origin: str) -> Response | None:
-    method = _PATHS.get(request.url.path)
-    if method is None or not valid_origin(origin):
+    allowed = _PATHS.get(request.url.path)
+    if allowed is None or not valid_origin(origin):
         return JSONResponse({"detail": "Invalid origin"}, status_code=403)
+    method = request.method
     if request.method == "OPTIONS":
         methods = request.headers.getlist("access-control-request-method")
         headers = request.headers.getlist("access-control-request-headers")
-        if methods != [method] or len(headers) > 1:
+        if len(methods) != 1 or methods[0] not in allowed or len(headers) > 1:
             return JSONResponse({"detail": "Invalid preflight"}, status_code=403)
+        method = methods[0]
         names = [part.strip().lower() for part in headers[0].split(",")] if headers else []
         if any(name not in _HEADERS for name in names) or len(names) != len(set(names)):
             return JSONResponse({"detail": "Invalid preflight"}, status_code=403)
-    elif request.method != method:
+    elif request.method not in allowed:
         return JSONResponse({"detail": "Invalid method"}, status_code=403)
     try:
         approved = await request.app.state.scheduler.writer.submit(

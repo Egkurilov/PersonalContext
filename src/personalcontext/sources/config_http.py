@@ -6,6 +6,7 @@ import time
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from personalcontext.auth.http_input import read_object
 from personalcontext.auth.http_routes import error
 from personalcontext.devices.scopes import CONFIG, authorize_device
 from personalcontext.privacy.capture_policy import CapturePolicy
@@ -14,6 +15,19 @@ from personalcontext.privacy.runtime.clock import policy_time_valid
 from personalcontext.sources.read import Source, read_sources
 
 router = APIRouter(prefix="/api/v1/device")
+
+
+@router.post("/config", response_model=None)
+async def config_post(request: Request) -> Response:
+    if request.scope.get("personalcontext.extension_origin") is None:
+        return error(403, "forbidden")
+    try:
+        body = await read_object(request, set())
+    except OverflowError:
+        return error(413, "request_too_large")
+    if body is None:
+        return error(400, "invalid_request")
+    return await config(request)
 
 
 @router.get("/config", response_model=None)
