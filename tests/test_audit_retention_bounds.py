@@ -65,16 +65,17 @@ class AuditRetentionBoundsTests(unittest.IsolatedAsyncioTestCase):
                           "VALUES ('owner_login','owner','success',1,?)", ((f"{i:036d}",) for i in range(401)))
         await self.writer.submit(seed)
         house = AuditHousekeeping(self.writer, clock=lambda: RETENTION + 2, interval=0.02)
-        try:
-            await house.start()
-            count = lambda c: c.execute("SELECT count(*) FROM security_audit").fetchone()[0]
-            for _ in range(100):
-                if await self.writer.submit(count) == 0:
-                    break
-                await asyncio.sleep(0.01)
-            self.assertEqual(await self.writer.submit(count), 0)
-        finally:
-            await house.stop()
+        with patch("personalcontext.audit.retention._WARMUP", 0):
+            try:
+                await house.start()
+                count = lambda c: c.execute("SELECT count(*) FROM security_audit").fetchone()[0]
+                for _ in range(100):
+                    if await self.writer.submit(count) == 0:
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertEqual(await self.writer.submit(count), 0)
+            finally:
+                await house.stop()
 
     async def test_live_clock_rollback_stops_housekeeping(self):
         clock, mono = [1000], [500.0]
