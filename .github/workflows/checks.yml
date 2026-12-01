@@ -23,6 +23,8 @@ jobs:
       - run: uv run python -m unittest discover -s tests -v
       - run: npm ci --prefix frontend
       - run: uv run python scripts/smoke_extension_pairing_source.py
+      - if: runner.os == 'Windows'
+        run: uv run python scripts/smoke_extension_edge.py
       - run: node --test extensions/browser/core/activity/transition.test.mjs
       - run: node --test extensions/browser/core/queue/outcome.test.mjs
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/transition.ts
