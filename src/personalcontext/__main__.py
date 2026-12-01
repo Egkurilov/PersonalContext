@@ -54,6 +54,8 @@ def main() -> int:
         return 0
     stop_event = win32event.CreateEvent(None, True, False, name + "-stop")
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server: uvicorn.Server | None = None
+    thread: threading.Thread | None = None
     try:
         listener.bind(("127.0.0.1", 17890))
         listener.listen(128)
@@ -68,7 +70,6 @@ def main() -> int:
             time.sleep(0.05)
         if not server.started:
             server.should_exit = True
-            thread.join(timeout=5)
             win32api.MessageBox(0, "Не удалось запустить PersonalContext. Проверьте доступ к каталогу данных.", "PersonalContext", win32con.MB_ICONERROR)
             return 1
         image = Image.new("RGB", (64, 64), "#111820")
@@ -98,13 +99,14 @@ def main() -> int:
             win32event.SetEvent(stop_event)
             if watcher.is_alive():
                 watcher.join(timeout=5)
-            server.should_exit = True
-            thread.join(timeout=10)
         return 0
     except OSError:
         win32api.MessageBox(0, "Не удалось открыть локальный порт или каталог данных.", "PersonalContext", win32con.MB_ICONERROR)
         return 1
     finally:
+        if server is not None and thread is not None and thread.ident is not None:
+            server.should_exit = True
+            thread.join()
         listener.close()
         win32api.CloseHandle(stop_event)
         mutex.Close()
