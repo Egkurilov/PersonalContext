@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
-import { readSources, savePausedSourceConsent } from "../src/sourceConsentApi.ts";
+import { readSources, savePausedSourceConsent, savePausedSourcesConsent } from "../src/sourceConsentApi.ts";
 
 const source = "11111111-1111-4111-8111-111111111111";
 const device = "22222222-2222-4222-8222-222222222222";
@@ -60,4 +60,31 @@ test("denied source, empty scopes, malformed scope and stale response cannot rep
   assert.equal(fetch.mock.callCount(), 0);
   await assert.rejects(savePausedSourceConsent(policy, selected, ["metadata"]));
   assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("multiple explicit source choices replace grants together while paused", async () => {
+  const second = { ...selected, source_id: "33333333-3333-4333-8333-333333333333", kind: "windows" };
+  const calls = [];
+  mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url, options });
+    return url === "/api/v1/auth/csrf" ? { ok: true, json: async () => ({ csrf }) } : { ok: true };
+  });
+  await savePausedSourcesConsent(policy, [{ source: selected, scopes: ["metadata", "text"] },
+    { source: second, scopes: ["metadata"] }]);
+  assert.deepEqual(JSON.parse(calls[1].options.body), { version: 2, paused: true, ttl: 86400,
+    allowed: [source, second.source_id], denied: ["blocked-source"], grants: [
+      { source, scope: "metadata" }, { source, scope: "text" }, { source: second.source_id, scope: "metadata" }] });
+});
+
+test("multi-source policy rejects denied, revoked, duplicate and excessive selections before sending", async () => {
+  const fetch = mock.method(globalThis, "fetch", async () => { throw new Error("must not send"); });
+  const choice = { source: selected, scopes: ["metadata"] };
+  const excessive = Array.from({ length: 65 }, (_, i) => ({ ...choice, source: { ...selected,
+    source_id: `00000000-0000-4000-8000-${i.toString(16).padStart(12, "0")}` } }));
+  for (const choices of [[], [choice, choice], [{ ...choice, source: { ...selected, revoked: true } }],
+    [{ ...choice, scopes: ["metadata", "metadata"] }], excessive]) {
+    await assert.rejects(savePausedSourcesConsent(policy, choices));
+  }
+  await assert.rejects(savePausedSourcesConsent({ ...policy, denied: [source] }, [choice]));
+  assert.equal(fetch.mock.callCount(), 0);
 });
