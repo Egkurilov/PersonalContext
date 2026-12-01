@@ -26,8 +26,10 @@ jobs:
       - if: runner.os == 'Windows'
         run: uv run python scripts/smoke_extension_edge.py
       - run: node --test extensions/browser/core/activity/transition.test.mjs
+      - run: node --test extensions/browser/core/activity/utc.test.mjs
       - run: node --test extensions/browser/core/queue/outcome.test.mjs
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/transition.ts
+      - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/activity/utc.ts
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/outcome.ts
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/storage.ts
       - run: node frontend/node_modules/typescript/bin/tsc --noEmit --allowImportingTsExtensions --strict --target es2022 --module nodenext --moduleResolution nodenext extensions/browser/core/queue/ack.ts
