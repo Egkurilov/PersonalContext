@@ -1,5 +1,6 @@
 import type { paths } from "../../build/contracts/ingest";
 import { IngestError, ingestResponseError } from "./ingestClientError.ts";
+import { untilStopped } from "./ingestRetryWait.ts";
 
 type Operation = paths["/api/v1/ingest/batch"]["post"];
 export type IngestBatch = Operation["requestBody"]["content"]["application/json"];
@@ -9,10 +10,13 @@ const devicePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const limit = 1024 * 1024;
 
-async function readResponse(response: Response): Promise<unknown> {
+async function readResponse(response: Response, signal: AbortSignal): Promise<unknown> {
   if (response.status !== 200 || response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json"
     || !response.body) throw new Error();
   const reader = response.body.getReader();
+  const cancel = () => { try { void reader.cancel().catch(() => undefined); } catch { /* discard stream error */ } };
+  signal.addEventListener("abort", cancel, { once: true });
+  if (signal.aborted) cancel();
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
@@ -24,7 +28,8 @@ async function readResponse(response: Response): Promise<unknown> {
       chunks.push(value);
     }
   } finally {
-    await reader.cancel();
+    signal.removeEventListener("abort", cancel);
+    cancel();
   }
   const bytes = new Uint8Array(length);
   let offset = 0;
@@ -63,19 +68,28 @@ export async function sendIngestBatch(device: string, token: string, events: Ing
     const count = events.length;
     if (new TextEncoder().encode(body).byteLength > limit) throw new Error();
     timeout = AbortSignal.timeout(15000);
+    const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
     sent = true;
-    const response = await fetch("/api/v1/ingest/batch", {
+    const pending = fetch("/api/v1/ingest/batch", {
       method: "POST", cache: "no-store", credentials: "omit", redirect: "error",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Device-Id": device },
-      body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body, signal: active,
     });
+    const fetched = await untilStopped(pending, active);
+    if (!fetched.finished || active.aborted) {
+      void pending.then((late) => { try { void late.body?.cancel().catch(() => undefined); } catch { /* discard */ } }, () => {});
+      throw new Error();
+    }
+    const response = fetched.value;
     received = true;
     if (response.status !== 200) {
       responseError = ingestResponseError(response);
       try { void response.body?.cancel().catch(() => undefined); } catch { /* discard error body */ }
       throw responseError;
     }
-    return validateResult(await readResponse(response), count);
+    const read = await untilStopped(readResponse(response, active), active);
+    if (!read.finished || active.aborted) throw new Error();
+    return validateResult(read.value, count);
   } catch (error) {
     if (error === responseError && responseError !== undefined) throw responseError;
     if (signal?.aborted) throw new IngestError("cancelled", sent ? "unknown" : "not_sent");
