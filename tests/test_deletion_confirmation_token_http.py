@@ -1,5 +1,6 @@
 """Synthetic HTTP checks for preview-bound deletion capabilities."""
 
+import hashlib
 import sys
 import unittest
 import uuid
@@ -51,5 +52,27 @@ class ConfirmationTokenHttpTests(unittest.TestCase):
         preview = self.preview(event_id, "event")
         self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit,
             lambda db: db.execute("UPDATE events SET source_event_key=? WHERE event_id=?", ("changed-key", event_id))))
+        self.assertEqual(self.confirm(event_id, preview).status_code, 409)
+        self.assertEqual(len(load_store(self.client.app.state.deletion_root)[0]), 0)
+
+    def test_event_metadata_change_with_same_identity_rejects_preview(self):
+        event_id = self.prepared()
+        preview = self.preview(event_id, "event")
+        self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit,
+            lambda db: db.execute("UPDATE events SET payload_json=? WHERE event_id=?", ('{"synthetic":"changed"}', event_id))))
+        self.assertEqual(self.confirm(event_id, preview).status_code, 409)
+        self.assertEqual(len(load_store(self.client.app.state.deletion_root)[0]), 0)
+
+    def test_content_change_with_same_identity_rejects_preview(self):
+        event_id = self.prepared()
+        def insert(db):
+            body = "Synthetic original"
+            db.execute("UPDATE events SET consent_scope='text' WHERE event_id=?", (event_id,))
+            db.execute("INSERT INTO contents SELECT event_id,?,?,received_at,received_at+1000,policy_version "
+                       "FROM events WHERE event_id=?", (body, hashlib.sha256(body.encode()).digest(), event_id))
+        self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit, insert))
+        preview = self.preview(event_id, "content")
+        self.client.portal.call(partial(self.client.app.state.scheduler.writer.submit,
+            lambda db: db.execute("UPDATE contents SET body=? WHERE event_id=?", ("Synthetic changed", event_id))))
         self.assertEqual(self.confirm(event_id, preview).status_code, 409)
         self.assertEqual(len(load_store(self.client.app.state.deletion_root)[0]), 0)

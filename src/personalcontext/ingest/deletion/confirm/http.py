@@ -53,12 +53,14 @@ async def _execute(request: Request, event_id: str, scope: Scope, counts: dict[s
         if issued is None or not issued.current(latch):
             return 409
         if (issued.identity != current.identity or issued.binding != current.binding
-                or issued.expires_at != current.expires_at or issued.epoch != current.epoch):
+                or issued.expires_at != current.expires_at or issued.epoch != current.epoch
+                or issued.fingerprint is None or issued.fingerprint != current.fingerprint):
             return 409
         if current.value != {"scope": scope, **counts} or (scope == "event" and (counts["events"], counts["jobs"]) != (1, 1)) \
                 or (scope == "content" and counts != {"events": 0, "contents": 1, "jobs": 0}):
             return 409
-        args = {"root": app.state.deletion_root, "token": token, "csrf": csrf, "event_id": event_id}
+        args = {"root": app.state.deletion_root, "token": token, "csrf": csrf, "event_id": event_id,
+                "expected_fingerprint": issued.fingerprint}
         if scope == "event":
             deleted = await delete_quiesced(scheduler, app.state.capture_latch, **args, expected_content=counts["contents"])
         else:

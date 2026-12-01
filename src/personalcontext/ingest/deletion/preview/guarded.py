@@ -31,6 +31,6 @@ async def guarded_snapshot(writer: Writer, latch: CaptureLatch, root: Path, *, t
         return None
     if (not first.current(latch) or not final.current(latch) or final.observed_at < first.observed_at
             or first.value != final.value or first.expires_at != final.expires_at
-            or first.binding != final.binding or first.identity != final.identity):
+            or first.binding != final.binding or first.identity != final.identity or first.fingerprint != final.fingerprint):
         raise RuntimeError("Preview unavailable")
     return final

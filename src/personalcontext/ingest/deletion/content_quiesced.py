@@ -15,7 +15,7 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 
 async def delete_content_quiesced(scheduler: Scheduler, latch: CaptureLatch, *, root: Path, token: object,
                                   csrf: object, event_id: object, clock: Callable[[], int] | None = None,
-                                  timeout: float = 5) -> bool:
+                                  timeout: float = 5, expected_fingerprint: bytes | None = None) -> bool:
     """Internal operation; detached or externally cancelled work needs separate guards."""
     if (type(timeout) not in (int, float) or not 0 < timeout <= 30
             or not isinstance(event_id, str) or len(event_id) != 36):
@@ -32,7 +32,8 @@ async def delete_content_quiesced(scheduler: Scheduler, latch: CaptureLatch, *, 
     if not await asyncio.to_thread(latch.drain, timeout) or not await scheduler.quiesce(timeout=timeout, latch=latch):
         return False
     deleted = await scheduler.writer.submit(lambda connection: delete_content_one(
-        connection, root=root, latch=latch, token=token, csrf=csrf, event_id=event_id, now=now(), clock=now))
+        connection, root=root, latch=latch, token=token, csrf=csrf, event_id=event_id, now=now(), clock=now,
+        expected_fingerprint=expected_fingerprint))
     if not deleted:
         return False
     if not await resume_quiesced(scheduler, latch, latch.generation()):

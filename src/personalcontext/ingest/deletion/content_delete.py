@@ -10,6 +10,7 @@ from personalcontext.ingest.deletion.content_marker import content_marker
 from personalcontext.ingest.deletion.coverage import MarkerCoverage
 from personalcontext.ingest.deletion.key_vault import _open_key
 from personalcontext.ingest.deletion.marker import deletion_marker
+from personalcontext.ingest.deletion.preview.fingerprint import fingerprint
 from personalcontext.ingest.deletion.reconcile import _reconcile_locked
 from personalcontext.ingest.deletion.schema_guard import supported_tables
 from personalcontext.ingest.deletion.store import _append_verified_marker, _load_locked
@@ -18,16 +19,19 @@ from personalcontext.privacy.runtime.latch import CaptureLatch
 
 
 def delete_content_one(connection: sqlite3.Connection, *, root: Path, latch: CaptureLatch, token: object,
-                       csrf: object, event_id: object, now: int, clock: Callable[[], int]) -> bool:
+                       csrf: object, event_id: object, now: int, clock: Callable[[], int],
+                       expected_fingerprint: bytes | None = None) -> bool:
     """The caller owns the writer and must first quiesce all handlers."""
     if (connection.in_transaction or connection.execute("PRAGMA foreign_keys").fetchone() != (1,)
-            or not isinstance(event_id, str) or len(event_id) != 36):
+            or not isinstance(event_id, str) or len(event_id) != 36
+            or (expected_fingerprint is not None and (type(expected_fingerprint) is not bytes or len(expected_fingerprint) != 32))):
         return False
     connection.execute("BEGIN IMMEDIATE")
     try:
         if (not authorize_mutation(connection, token, csrf, now)
                 or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)]
                 or not supported_tables(connection)
+                or (expected_fingerprint is not None and fingerprint(connection, event_id) != expected_fingerprint)
                 or connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
             return False
         generation = connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone()
@@ -52,6 +56,7 @@ def delete_content_one(connection: sqlite3.Connection, *, root: Path, latch: Cap
             if (not authorize_mutation(connection, token, csrf, now)
                     or connection.execute("SELECT version_num FROM alembic_version").fetchall() != [("0021",)]
                     or not supported_tables(connection)
+                    or (expected_fingerprint is not None and fingerprint(connection, event_id) != expected_fingerprint)
                     or connection.execute("SELECT value FROM app_metadata WHERE key=?", (_BINDING,)).fetchone() != generation
                     or current != row or connection.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
                 return False
