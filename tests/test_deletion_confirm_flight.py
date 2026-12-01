@@ -18,7 +18,8 @@ class RequestFixture:
 
     async def stream(self):
         yield json.dumps({"event_id": "11111111-1111-4111-8111-111111111111", "scope": "event",
-                          "counts": {"events": 1, "contents": 0, "jobs": 1}, "confirm": True}).encode()
+                          "counts": {"events": 1, "contents": 0, "jobs": 1}, "confirm": True,
+                          "confirmation_token": "c" * 43}).encode()
 
 
 class DeleteFlightTests(unittest.IsolatedAsyncioTestCase):

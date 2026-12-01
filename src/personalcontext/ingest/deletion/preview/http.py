@@ -37,4 +37,10 @@ async def preview(request: Request) -> Response:
         return error(503, "unavailable")
     if result is None:
         return error(403, "forbidden")
-    return JSONResponse(result.value, headers={"Cache-Control": "no-store"})
+    deletable = (scope == "event" and (result.value["events"], result.value["jobs"]) == (1, 1)
+                 or scope == "content" and result.value["contents"] == 1)
+    try:
+        confirmation = app.state.deletion_confirmations.issue(request.cookies.get("pc_session"), event_id, result) if deletable else None
+    except (RuntimeError, ValueError):
+        return error(503, "unavailable")
+    return JSONResponse({**result.value, "confirmation_token": confirmation}, headers={"Cache-Control": "no-store"})

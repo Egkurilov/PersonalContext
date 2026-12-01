@@ -10,6 +10,7 @@ from fastapi.responses import Response
 
 from personalcontext.auth.http_input import read_json
 from personalcontext.auth.http_routes import check_origin, error
+from personalcontext.auth.owner_sessions import _digest
 from personalcontext.ingest.deletion.content_quiesced import delete_content_quiesced
 from personalcontext.ingest.deletion.preview.guarded import guarded_snapshot
 from personalcontext.ingest.deletion.preview.snapshot import Scope
@@ -18,8 +19,8 @@ from personalcontext.ingest.deletion.quiesced import delete_quiesced
 router = APIRouter(prefix="/api/v1/privacy")
 
 
-def _input(value: object) -> tuple[str, Scope, dict[str, int]] | None:
-    if not isinstance(value, dict) or value.keys() != {"event_id", "scope", "counts", "confirm"} or value["confirm"] is not True:
+def _input(value: object) -> tuple[str, Scope, dict[str, int], str] | None:
+    if not isinstance(value, dict) or value.keys() != {"event_id", "scope", "counts", "confirm", "confirmation_token"} or value["confirm"] is not True:
         return None
     event_id, scope, counts = value["event_id"], value["scope"], value["counts"]
     if not isinstance(event_id, str) or scope not in ("event", "content") or not isinstance(counts, dict):
@@ -31,10 +32,14 @@ def _input(value: object) -> tuple[str, Scope, dict[str, int]] | None:
         return None
     if counts.keys() != {"events", "contents", "jobs"} or any(type(v) is not int or v not in (0, 1) for v in counts.values()):
         return None
-    return event_id, cast(Scope, scope), counts
+    confirmation = value["confirmation_token"]
+    if not isinstance(confirmation, str) or _digest(confirmation) is None:
+        return None
+    return event_id, cast(Scope, scope), counts, confirmation
 
 
-async def _execute(request: Request, event_id: str, scope: Scope, counts: dict[str, int], token: object, csrf: object) -> int:
+async def _execute(request: Request, event_id: str, scope: Scope, counts: dict[str, int], confirmation: str,
+                   token: object, csrf: object) -> int:
     app, scheduler = request.app, request.app.state.scheduler
     try:
         latch = app.state.capture_latch
@@ -44,6 +49,12 @@ async def _execute(request: Request, event_id: str, scope: Scope, counts: dict[s
             return 403
         if not current.current(latch):
             return 503
+        issued = app.state.deletion_confirmations.consume(confirmation, token, event_id, scope, counts)
+        if issued is None or not issued.current(latch):
+            return 409
+        if (issued.identity != current.identity or issued.binding != current.binding
+                or issued.expires_at != current.expires_at or issued.epoch != current.epoch):
+            return 409
         if current.value != {"scope": scope, **counts} or (scope == "event" and (counts["events"], counts["jobs"]) != (1, 1)) \
                 or (scope == "content" and counts != {"events": 0, "contents": 1, "jobs": 0}):
             return 409
