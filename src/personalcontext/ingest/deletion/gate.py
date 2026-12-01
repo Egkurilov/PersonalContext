@@ -10,7 +10,7 @@ from personalcontext.ingest.deletion.binding import _BINDING, _GENERATION
 from personalcontext.ingest.deletion.capacity import available_slots
 from personalcontext.ingest.deletion.checkpoint import Checkpoint
 from personalcontext.ingest.deletion.key_vault import _open_key
-from personalcontext.ingest.deletion.marker import deletion_marker
+from personalcontext.ingest.deletion.marker import _identity_macs, _validate_identity
 from personalcontext.ingest.deletion.store import _load_locked
 from personalcontext.ingest.deletion.store_guard import protected_store
 from personalcontext.ingest.deletion.view import DeletionView
@@ -91,5 +91,9 @@ class DeletionGate:
         if self._key is None:
             self.latch.pause()
             raise RuntimeError("Deletion journal unavailable")
-        marker = deletion_marker(self._key, event_id, source_id, source_key)
-        return marker.event_mac in self._events or marker.source_mac in self._sources
+        if (not self._events and not self._sources and type(event_id) is str
+                and type(source_id) is str and type(source_key) is str):
+            _validate_identity(self._key, event_id, source_id, source_key)
+            return False
+        event_mac, source_mac = _identity_macs(self._key, event_id, source_id, source_key)
+        return event_mac in self._events or source_mac in self._sources
