@@ -5,6 +5,7 @@ import { openQueue } from "../../extensions/browser/core/queue/storageDb.ts";
 import { enqueue as rawEnqueue, snapshot as rawSnapshot } from "../../extensions/browser/core/queue/storage.ts";
 import { applyOutcome as rawOutcome } from "../../extensions/browser/core/queue/ack.ts";
 import { authorizeQueue } from "../../extensions/browser/core/queue/gate.ts";
+import { claimDelivery, releaseUnsent } from "../../extensions/browser/core/queue/claim.ts";
 
 const options = { maxBytes: 4000, maxAgeMs: 1000 };
 let counter = 0;
@@ -16,7 +17,11 @@ const open = async () => {
 };
 const enqueue = (db, value, now, opts) => rawEnqueue(db, value, now, opts, epochs.get(db));
 const snapshot = (db, now, opts) => rawSnapshot(db, now, opts, epochs.get(db));
-const applyOutcome = (db, sent, response, now, opts) => rawOutcome(db, sent, response, now, opts, epochs.get(db));
+const applyOutcome = async (db, sent, response, now, opts) => {
+  const claim = await claimDelivery(db, sent, now, opts, epochs.get(db));
+  try { return await rawOutcome(db, sent, response, now, opts, epochs.get(db), claim); }
+  finally { await releaseUnsent(db, claim, now, opts).catch(() => {}); }
+};
 const response = { results: ["accepted", "duplicate", "rejected", "rejected", "conflict"],
   codes: [null, null, "invalid_event", "not_committed", "identity_conflict"] };
 
@@ -49,6 +54,7 @@ test("old acknowledgement cannot delete a same-id replacement", async () => {
   const db = await open();
   await enqueue(db, { id: "event-a", payload: "same" }, 10, options);
   const sent = (await snapshot(db, 10, options)).items;
+  const claim = await claimDelivery(db, sent, 10, options, epochs.get(db));
   await new Promise((resolve, reject) => {
     const tx = db.transaction("items", "readwrite");
     tx.objectStore("items").delete("event-a");
@@ -56,7 +62,7 @@ test("old acknowledgement cannot delete a same-id replacement", async () => {
     tx.onabort = reject;
   });
   await enqueue(db, { id: "event-a", payload: "same" }, 10, options);
-  await assert.rejects(applyOutcome(db, sent, { results: ["accepted"], codes: [null] }, 10, options));
+  await assert.rejects(rawOutcome(db, sent, { results: ["accepted"], codes: [null] }, 10, options, epochs.get(db), claim));
   assert.equal((await snapshot(db, 10, options)).items.length, 1);
   db.close();
 });

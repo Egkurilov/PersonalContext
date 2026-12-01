@@ -1,8 +1,8 @@
 /** Dormant same-host delivery; the caller owns consent and cancellation. */
-import { IngestError } from "../../../../frontend/src/ingestClientError.ts";
 import { sendIngestBatchWithRetry } from "../../../../frontend/src/ingestRetry.ts";
 import { permitted } from "../../../../frontend/src/ingestRetryWait.ts";
 import { applyOutcome } from "./ack.ts";
+import { claimDelivery, releaseUnsent } from "./claim.ts";
 import { prepareBatch } from "./deliveryBatch.ts";
 import { snapshot } from "./storage.ts";
 import type { QueueOptions } from "./storage.ts";
@@ -20,7 +20,7 @@ type Delivery = { kind: "empty" } | { kind: "applied"; confirmed: number; perman
   unconfirmed: number; conflicts: number; rejectedTotal: number };
 
 export async function deliverQueue(db: IDBDatabase, options: Options): Promise<Delivery> {
-  let name = "", dispatched = false, owned = false;
+  let name = "", dispatched = false, owned = false, claim: string | undefined;
   try {
     name = db.name;
     if (active.has(name) || blocked.has(name) || !(options.signal instanceof AbortSignal)
@@ -35,21 +35,19 @@ export async function deliverQueue(db: IDBDatabase, options: Options): Promise<D
     if (!queued.items.length) return { kind: "empty" };
     const batch = prepareBatch(queued.items, options.device);
     if (signal.aborted) throw new Error();
-    let response;
-    try {
-      dispatched = true;
-      response = await sendIngestBatchWithRetry(options.device, options.token, batch.events,
-        { signal, allowed: options.allowed, target: "extension-loopback", maxAttempts: options.maxAttempts });
-    } catch (error) {
-      if (error instanceof IngestError && error.delivery === "not_sent") dispatched = false;
-      if (!(error instanceof IngestError) || error.delivery !== "not_sent") blocked.add(name);
-      throw new Error();
-    }
+    claim = await claimDelivery(db, batch.selected, options.clock(), options.limits, options.epoch);
+    if (signal.aborted) throw new Error();
+    dispatched = true;
+    const response = await sendIngestBatchWithRetry(options.device, options.token, batch.events,
+      { signal, allowed: options.allowed, target: "extension-loopback", maxAttempts: options.maxAttempts });
     if (!await permitted(options.allowed, signal) || signal.aborted) throw new Error();
-    const result = await applyOutcome(db, batch.selected, response, options.clock(), options.limits, options.epoch);
+    const result = await applyOutcome(db, batch.selected, response, options.clock(), options.limits, options.epoch, claim);
     if (result.unconfirmed || result.conflicts) blocked.add(name);
     return { kind: "applied", ...result };
   } catch {
+    if (claim && !dispatched) {
+      try { await releaseUnsent(db, claim, options.clock(), options.limits); } catch { blocked.add(name); }
+    }
     if (dispatched) blocked.add(name);
     throw new Error("Queue delivery unavailable");
   } finally {

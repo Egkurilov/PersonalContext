@@ -1,6 +1,6 @@
 /** Local race guard only; callers must verify owner consent and policy separately. */
 import { requestResult, transactionDone } from "./storageDb.ts";
-import { transaction } from "./storage.ts";
+import { transaction, validDelivery } from "./storage.ts";
 import type { Meta, QueueOptions } from "./storage.ts";
 
 const MAX = Number.MAX_SAFE_INTEGER;
@@ -47,9 +47,10 @@ export async function revokeQueue(db: IDBDatabase): Promise<number> {
     const previous = validCounter(old.revocations) ? old.revocations
       : initial || (record && old.revocations === undefined && old.epoch === undefined) ? 0 : MAX;
     const revocations = Math.min(MAX, previous + 1);
+    const delivery = initial ? null : old.deliveryVersion === 1 && validDelivery(old.delivery) ? old.delivery : "blocked";
     tx.objectStore("items").clear();
     metaStore.put({ last, expired: counter(old.expired), overflow: counter(old.overflow),
-      rejected: counter(old.rejected), epoch: null, revocations }, "state");
+      rejected: counter(old.rejected), epoch: null, revocations, deliveryVersion: 1, delivery }, "state");
     await done;
     return revocations;
   } catch {

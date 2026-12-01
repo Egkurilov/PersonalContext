@@ -5,6 +5,7 @@ import { openQueue } from "../../extensions/browser/core/queue/storageDb.ts";
 import { enqueue, snapshot } from "../../extensions/browser/core/queue/storage.ts";
 import { authorizeQueue, revokeQueue } from "../../extensions/browser/core/queue/gate.ts";
 import { deliverQueue } from "../../extensions/browser/core/queue/delivery.ts";
+import { claimDelivery, releaseUnsent } from "../../extensions/browser/core/queue/claim.ts";
 
 const device = "22222222-2222-4222-8222-222222222222";
 const token = "s".repeat(43), limits = { maxBytes: 4000, maxAgeMs: 1000 };
@@ -38,5 +39,19 @@ test("queue revocation during dispatch prevents a late acknowledgement from rest
   assert.equal(fetch.mock.callCount(), 1);
   const fresh = await authorizeQueue(db, 100, limits, 1);
   assert.equal((await snapshot(db, 100, limits, fresh)).items.length, 0);
+  db.close();
+});
+
+test("cancellation after claim but before dispatch releases the known-unsent claim", async () => {
+  const { db, epoch } = await open();
+  const controller = new AbortController();
+  const fetch = mock.method(globalThis, "fetch", async () => reply());
+  let clocks = 0;
+  const clock = () => { if (++clocks === 2) controller.abort(); return 100; };
+  await assert.rejects(deliverQueue(db, { ...options(epoch), signal: controller.signal, clock }));
+  assert.equal(fetch.mock.callCount(), 0);
+  const sent = (await snapshot(db, 100, limits, epoch)).items;
+  const claim = await claimDelivery(db, sent, 100, limits, epoch);
+  await releaseUnsent(db, claim, 100, limits);
   db.close();
 });

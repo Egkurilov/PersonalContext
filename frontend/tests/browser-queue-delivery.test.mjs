@@ -4,6 +4,7 @@ import { indexedDB } from "fake-indexeddb";
 import { openQueue } from "../../extensions/browser/core/queue/storageDb.ts";
 import { enqueue, snapshot } from "../../extensions/browser/core/queue/storage.ts";
 import { authorizeQueue } from "../../extensions/browser/core/queue/gate.ts";
+import { claimDelivery } from "../../extensions/browser/core/queue/claim.ts";
 import { deliverQueue } from "../../extensions/browser/core/queue/delivery.ts";
 
 const device = "22222222-2222-4222-8222-222222222222";
@@ -35,6 +36,10 @@ test("delivers an immutable batch and retains unconfirmed records", async () => 
   assert.deepEqual((await snapshot(db, 100, limits, epoch)).items.map((item) => item.id), ["event-b"]);
   await assert.rejects(deliverQueue(db, options(epoch)));
   assert.equal(fetch.mock.callCount(), 1);
+  const second = await openQueue(indexedDB, db.name);
+  const pending = (await snapshot(second, 100, limits, epoch)).items;
+  await assert.rejects(claimDelivery(second, pending, 100, limits, epoch));
+  second.close();
   db.close();
 });
 
@@ -96,6 +101,8 @@ test("a batch exceeding the request limit leaves later records queued", async ()
   });
   assert.equal((await deliverQueue(db, { ...options(epoch), limits: largeLimits })).confirmed, 1);
   assert.deepEqual((await snapshot(db, 100, largeLimits, epoch)).items.map((item) => item.id), ["event-b"]);
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal((await deliverQueue(db, { ...options(epoch), limits: largeLimits })).confirmed, 1);
+  assert.equal((await snapshot(db, 100, largeLimits, epoch)).items.length, 0);
+  assert.equal(fetch.mock.callCount(), 2);
   db.close();
 });
